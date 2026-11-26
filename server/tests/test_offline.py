@@ -248,6 +248,7 @@ h = json.loads((TMP / "models" / "history.json").read_text())
 check(len(h) == 2 and h[1]["n_real"] == 12, "실제 12명 (T 시험 1명·코그메이트 미입력 1명 제외)")
 check(h[1]["n_virtual_sheet"] == n_sheet_expected, f"실제와 겹치는 시트 줄은 가상에서 빠짐 (시트 {n_sheet_expected})")
 check(h[1]["perf"] and h[1]["perf"]["attention"]["n"] == 12, "성능은 실제 12명 LOOCV")
+check("sens_c" in h[1]["perf"]["attention"] and "spec_c" in h[1]["perf"]["memory"], "성능에 등급 C 기준 민감도·특이도 기록")
 
 print("7) 시연 화면 API")
 from fastapi.testclient import TestClient
@@ -280,6 +281,10 @@ check(cr["n"] == 12 and cr["targets"]["attention"]["metrics"]["n"] == 12 and len
 cv = c.get("/api/compare?kind=virtual").json()
 check(cv["n"] == 107 and all(not p["id"].startswith("0") for p in cv["people"]), "비교 대시보드: 가상 시연에는 실제가 섞이지 않음")
 check(c.get("/dashboard").status_code == 200, "비교 대시보드 화면 열림")
+m = cv["targets"]["attention"]["metrics"]; cc = m["c_counts"]
+check(abs(m["sens_c"] - cc["tp"] / (cc["tp"] + cc["fn"])) < 1e-9 and abs(m["spec_c"] - cc["tn"] / (cc["tn"] + cc["fp"])) < 1e-9
+      and sum(cc.values()) == cv["targets"]["attention"]["n"], "민감도·특이도 계산 (C 기준)")
+check(cv["labels"]["B23_표지판기억_오류"] == "B23 카드 기억 오류", "B23 이름: 카드 기억 오류")
 u = c.post("/api/model/update").json()
 import time
 for _ in range(120):

@@ -38,6 +38,10 @@
   .sumcard { border-top:5px solid var(--c); }
   .sumcard h3 { margin:0 0 10px; font-size:15px; color:var(--c); }
   .kv { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+  .kv.four { grid-template-columns:1.35fr repeat(3, 1fr); }
+  @media (max-width:520px) { .kv.four { grid-template-columns:1fr 1fr; } }
+  .kv > .sc { background:#f3f1ff; border-color:#dcd6ff; }
+  .kv .v .sep { color:var(--sub); font-weight:400; margin:0 2px; }
   .kv > div { background:#fafbfc; border:1px solid #f0f2f5; border-radius:10px; padding:8px; }
   .kv .k { font-size:12px; color:var(--sub); }
   .kv .v { font-size:24px; font-weight:800; font-variant-numeric:tabular-nums; margin-top:2px; }
@@ -128,7 +132,8 @@
         <p><b>평균 오차</b>: 한 사람당 두 점수가 평균 몇 점 다른지. 작을수록 좋습니다.</p>
         <p><b>등급 일치</b>: A·B·C 등급이 같게 나온 사람의 비율. <b>가중 카파</b>는 우연히 맞을 몫을 뺀 일치도(1이 완벽, 0.6 이상이면 꽤 좋음)입니다.</p>
         <p><b>치우침</b>: AI가 평균적으로 더 높게(+) 또는 낮게(−) 보는지.</p>
-        <p>콤마인드는 코그메이트와 "같은 검사"가 아니라, 위 숫자만큼 비슷한 결과를 내는 교육 속 생활 점검입니다. 질병을 진단하지 않습니다.</p>
+        <p><b>민감도</b>: 코그메이트에서 등급 C(15점 미만, 관심 필요)인 분 가운데 AI도 C로 본 비율. 높을수록 관심이 필요한 분을 놓치지 않습니다. <b>특이도</b>: 코그메이트에서 C가 아닌 분 가운데 AI도 C가 아니라고 본 비율. 높을수록 괜히 걱정을 끼치는 일이 적습니다.</p>
+        <p>콤마인드는 코그메이트와 "같은 검사"가 아니라, 위 숫자만큼 비슷한 결과를 내는 <b>초기 인지 기능 선별(진단 아님)</b>입니다. 관심이 필요한 분을 보건소·치매안심센터의 정밀 검사·상담으로 연결합니다.</p>
       </details>
     </div>
   </section>
@@ -196,8 +201,11 @@ function drawSummary() {
     const third = t.graded
       ? `<div><div class="k">등급 일치</div><div class="v">${Math.round(m.grade_agree * 100)}<small>%</small></div><div class="h">가중 카파 ${fmt(m.kappa, 2)}</div></div>`
       : `<div><div class="k">치우침</div><div class="v">${m.bias >= 0 ? '+' : ''}${fmt(m.bias)}<small>${unit}</small></div><div class="h">AI − 코그메이트</div></div>`;
+    const pc = (v) => v === null || v === undefined ? '–' : Math.round(v * 100);
+    const cc = m.c_counts || {};
+    const first = t.graded ? `<div class="sc"><div class="k">등급 C 기준 민감도 · 특이도</div><div class="v">${pc(m.sens_c)}<small>%</small><span class="sep">·</span>${pc(m.spec_c)}<small>%</small></div><div class="h">C ${cc.tp + cc.fn}명 중 ${cc.tp}명 찾음 · C 아님 ${cc.tn + cc.fp}명 중 ${cc.tn}명 맞음</div></div>` : '';
     return `<div class="panel sumcard" style="--c:${COLOR[k]}"><h3>${t.name} <span class="demo-mark" ${KIND === 'virtual' ? '' : 'hidden'}>시연</span></h3>
-      <div class="kv"><div><div class="k">같이 움직이는 정도</div><div class="v">${fmt(m.r, 2)}</div><div class="h">r (1에 가까울수록)</div></div>
+      <div class="kv ${t.graded ? 'four' : ''}">${first}<div><div class="k">같이 움직이는 정도</div><div class="v">${fmt(m.r, 2)}</div><div class="h">r (1에 가까울수록)</div></div>
       <div><div class="k">평균 오차</div><div class="v">${fmt(m.mae)}<small>${unit}</small></div><div class="h">한 사람당</div></div>${third}</div>
       <div class="extra">${t.n}명 · 95% 차이 범위 ${fmt(m.loa[0])} ~ ${fmt(m.loa[1])}${unit}${t.graded ? ` · 치우침 ${m.bias >= 0 ? '+' : ''}${fmt(m.bias)}점` : ''}${t.chosen_name ? ' · ' + esc(t.chosen_name) : ''}</div></div>`;
   }).join('');
@@ -307,7 +315,7 @@ function drawCM() {
 
 // ---------------------------------------------------------- 중요 지표
 const NAMES = { pf_age: '나이 (보정)', pf_eduYears: '교육연수 (보정)', pf_digital: '기기 사용 (보정)', pf_tremor: '손떨림·관절 (보정)' };
-const pretty = (c) => NAMES[c] || c.replace(/^([A-Z]\d+)_/, '$1 ').replace(/_/g, ' ');
+const pretty = (c) => (DATA && DATA.labels && DATA.labels[c]) || NAMES[c] || c.replace(/^([A-Z]\d+)_/, '$1 ').replace(/_/g, ' ');
 function drawImp() {
   const T = DATA.targets;
   $('imp').innerHTML = ['attention', 'memory'].filter(k => T[k] && T[k].importance).map(k => {

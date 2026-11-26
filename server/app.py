@@ -235,6 +235,7 @@ def compare(kind: str = "real"):
         targets[key] = t
     out["targets"] = targets
     out["people"] = people
+    out["labels"] = _labels()
     return _clean(out)
 
 
@@ -245,9 +246,16 @@ def health():
             "real_allowed": real_allowed()}
 
 
+def _labels():
+    from commind_ai.config import ADJUST, TARGETS, feature_list
+    lab = {c: f"{c.split('_')[0]} {name}" for t in TARGETS.values() for c, name, _ in feature_list(t["groups"])}
+    lab.update({c: f"{name} (보정)" for c, name, _ in ADJUST})
+    return lab
+
+
 @app.get("/api/model")
 def model_card():
-    return _clean(M()[0].card)
+    return _clean({**M()[0].card, "labels": _labels()})
 
 
 @app.get("/api/history")

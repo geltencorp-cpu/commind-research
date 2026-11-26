@@ -25,5 +25,6 @@ e = r.get("entry")
 if e:
     print(f"성능: {e['perf_status']}")
     for k, p in (e["perf"] or {}).items():
-        g = f", 등급 일치 {p['grade_agree']:.0%}" if "grade_agree" in p else ""
+        g = (f", 등급 일치 {p['grade_agree']:.0%}" if "grade_agree" in p else "") + (
+            f", C 기준 민감도 {p['sens_c']:.0%} · 특이도 {p['spec_c']:.0%}" if p.get("sens_c") is not None and p.get("spec_c") is not None else "")
         print(f"  {k}: r {p['r']:.2f}, 평균 오차 {p['mae']:.1f}{g} (실제 {p['n']}명)")

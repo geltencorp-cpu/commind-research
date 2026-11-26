@@ -35,7 +35,8 @@ print(f"성능: {c['perf_status']}")
 for k, t in c["targets"].items():
     l = t.get("perf")
     if l:
-        extra = f"  등급 일치 {l['grade_agree']:.0%}" if "grade_agree" in l else ""
+        extra = (f"  등급 일치 {l['grade_agree']:.0%}" if "grade_agree" in l else "") + (
+            f"  C 기준 민감도 {l['sens_c']:.0%} · 특이도 {l['spec_c']:.0%}" if l.get("sens_c") is not None and l.get("spec_c") is not None else "")
         print(f"- {t['name']}: {t['chosen_name']} | r {l['r']:.2f}  평균 오차 {l['mae']:.1f}{extra}")
     else:
         print(f"- {t['name']}: {t['chosen_name']} | 측정 전")

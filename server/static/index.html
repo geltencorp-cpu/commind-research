@@ -283,13 +283,14 @@ function drawCard() {
   for (const k of ['attention', 'memory', 'brain_age']) {
     if (!t[k]) continue;
     const l = t[k].perf;
-    rows.push(l ? `<tr><td><b>${t[k].name}</b><br><small>${t[k].chosen_name}</small></td><td>${fmt(l.r, 2)}</td><td>${fmt(l.mae, 1)}</td><td>${l.grade_agree !== undefined ? Math.round(l.grade_agree * 100) + '%' : '–'}</td></tr>`
-      : `<tr><td><b>${t[k].name}</b><br><small>${t[k].chosen_name}</small></td><td colspan="3" class="muted">측정 전</td></tr>`);
+    const ss = l && l.sens_c !== undefined ? `${l.sens_c === null ? '–' : Math.round(l.sens_c * 100) + '%'} · ${l.spec_c === null ? '–' : Math.round(l.spec_c * 100) + '%'}` : '–';
+    rows.push(l ? `<tr><td><b>${t[k].name}</b><br><small>${t[k].chosen_name}</small></td><td>${ss}</td><td>${fmt(l.r, 2)}</td><td>${fmt(l.mae, 1)}</td><td>${l.grade_agree !== undefined ? Math.round(l.grade_agree * 100) + '%' : '–'}</td></tr>`
+      : `<tr><td><b>${t[k].name}</b><br><small>${t[k].chosen_name}</small></td><td colspan="4" class="muted">측정 전</td></tr>`);
   }
-  const imp = (k) => (t[k].importance || []).slice(0, 4).map(x => x[0].replace(/_/g, ' ')).join(', ');
+  const imp = (k) => (t[k].importance || []).slice(0, 4).map(x => (CARD.labels && CARD.labels[x[0]]) || x[0].replace(/_/g, ' ')).join(', ');
   const n_real = CARD.n_real ?? (CARD.source === 'real' ? CARD.n : 0), n_virt = CARD.n_virtual ?? (CARD.n - n_real);
   $('card').innerHTML = `<div class="muted">${CARD.version ? '버전 v' + CARD.version + ' · ' : ''}학습: 가상 ${n_virt}명 + 실제 ${n_real}명${CARD.real_weight ? ` (실제 1명 = 가상 ${CARD.real_weight}명 무게)` : ''} · ${CARD.trained_at.replace('T', ' ')}<br>성능: ${esc(CARD.perf_status || '측정 전')}</div>
-    <table><tr><th>점수</th><th>r</th><th>평균 오차</th><th>등급 일치</th></tr>${rows.join('')}</table>
+    <table><tr><th>점수</th><th>민감도·특이도<br><small>(등급 C 기준)</small></th><th>r</th><th>평균 오차</th><th>등급 일치</th></tr>${rows.join('')}</table>
     <div class="muted" style="margin-top:8px">중요 지표 · 주의·집중력: ${imp('attention')}<br>중요 지표 · 기억력: ${imp('memory')}</div>`;
 }
 

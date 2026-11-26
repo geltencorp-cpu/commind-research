@@ -105,6 +105,14 @@ def _metrics(y, p, graded=True):
         gy, gp = [grade(v) for v in y], [grade(v) for v in p]
         out["grade_agree"] = float(np.mean([a == b for a, b in zip(gy, gp)]))
         out["kappa"] = _wkappa(gy, gp)
+        # 코그메이트 등급 C(15점 미만) = 관심이 필요한 분. AI 도 C 로 보면 '선별됨'
+        tp = sum(a == "C" and b == "C" for a, b in zip(gy, gp))
+        fn = sum(a == "C" and b != "C" for a, b in zip(gy, gp))
+        tn = sum(a != "C" and b != "C" for a, b in zip(gy, gp))
+        fp = sum(a != "C" and b == "C" for a, b in zip(gy, gp))
+        out["c_counts"] = {"tp": tp, "fn": fn, "tn": tn, "fp": fp}
+        out["sens_c"] = tp / (tp + fn) if tp + fn else None   # 민감도: 코그메이트 C 중 AI 도 C
+        out["spec_c"] = tn / (tn + fp) if tn + fp else None   # 특이도: 코그메이트 C 아님 중 AI 도 C 아님
     return out
 
 

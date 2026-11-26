@@ -32,7 +32,7 @@ def _perf(card):
     out = {}
     for k, t in card["targets"].items():
         if t.get("perf"):
-            out[k] = {m: t["perf"][m] for m in ("n", "r", "mae", "grade_agree", "kappa") if m in t["perf"]}
+            out[k] = {m: t["perf"][m] for m in ("n", "sens_c", "spec_c", "r", "mae", "grade_agree", "kappa") if m in t["perf"]}
     return out or None
 
 
