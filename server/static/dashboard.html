@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>콤마인드 vs 코그메이트</title>
+<style>
+  /* 레이아웃: 위에서 아래로 요약 → 점수별 비교(산점도·차이·등급표) → AI 근거 → 사람별 표 */
+  :root {
+    --ink:#1f2933; --sub:#5f6b7a; --line:#e3e8ee; --bg:#f6f8fa; --card:#fff;
+    --att:#5b4bd6; --mem:#0f8a6a; --age:#c2541d; --good:#1e8449; --bad:#c0392b; --warn:#9a6700;
+    --demo-bg:#fff7e6; --demo-line:#f0c36d; --grid:#eef1f4; --axis:#9aa5b1;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Pretendard","Noto Sans KR","Apple SD Gothic Neo",system-ui,sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:14px max(16px, 2vw); background:#fff; border-bottom:1px solid var(--line); }
+  header h1 { font-size:20px; margin:0; }
+  header a { color:var(--sub); font-size:14px; text-decoration:none; }
+  header a:hover { text-decoration:underline; }
+  .chip { display:inline-flex; gap:6px; align-items:center; padding:5px 12px; border-radius:20px; font-size:13px; background:#eef2f6; color:var(--sub); }
+  .chip b { color:var(--ink); }
+  .wrap { padding:16px max(16px, 2vw) 48px; display:grid; grid-template-columns:minmax(0, 1fr); gap:16px; max-width:1400px; margin:0 auto; }
+  #body, .sum > *, .row3 > *, .imp > * { min-width:0; }
+  .sum { grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr)) !important; }
+  .imp { grid-template-columns:repeat(auto-fit, minmax(min(300px, 100%), 1fr)) !important; }
+  .tabs { display:flex; gap:8px; flex-wrap:wrap; }
+  .tab { padding:8px 16px; border-radius:10px; border:1px solid var(--line); background:#fff; font:inherit; font-size:15px; cursor:pointer; color:var(--sub); }
+  .tab[aria-selected="true"] { border-color:var(--ink); color:var(--ink); font-weight:700; }
+  .tab small { font-weight:400; color:var(--sub); }
+  .banner { padding:12px 16px; border-radius:12px; font-size:15px; line-height:1.55; }
+  .banner.demo { background:var(--demo-bg); border:1px solid var(--demo-line); color:#6b4a00; }
+  .banner.wait { background:#eef2f6; border:1px solid var(--line); color:var(--sub); }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; min-width:0; }
+  .panel h2 { font-size:16px; margin:0 0 4px; }
+  .panel .muted, .muted { color:var(--sub); font-size:13px; line-height:1.5; }
+  .demo-mark { display:inline-block; font-size:11px; padding:1px 7px; border-radius:8px; background:var(--demo-bg); color:#6b4a00; border:1px solid var(--demo-line); margin-left:6px; vertical-align:2px; font-weight:500; }
+  .sum { display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:14px; }
+  .sumcard { border-top:5px solid var(--c); }
+  .sumcard h3 { margin:0 0 10px; font-size:15px; color:var(--c); }
+  .kv { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+  .kv > div { background:#fafbfc; border:1px solid #f0f2f5; border-radius:10px; padding:8px; }
+  .kv .k { font-size:12px; color:var(--sub); }
+  .kv .v { font-size:24px; font-weight:800; font-variant-numeric:tabular-nums; margin-top:2px; }
+  .kv .v small { font-size:13px; font-weight:500; color:var(--sub); }
+  .kv .h { font-size:11px; color:var(--sub); margin-top:2px; }
+  .extra { margin-top:8px; font-size:13px; color:var(--sub); }
+  .row3 { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:14px; }
+  @media (max-width:1100px) { .row3 { grid-template-columns:1fr 1fr; } }
+  @media (max-width:720px) { .row3 { grid-template-columns:1fr; } .kv .v { font-size:20px; } }
+  .chart { position:relative; }
+  .chart svg { display:block; width:100%; height:auto; overflow:visible; }
+  .chart text { font-family:inherit; }
+  .tip { position:absolute; pointer-events:none; background:#1f2933; color:#fff; font-size:12px; padding:6px 8px; border-radius:6px; line-height:1.45; white-space:nowrap; z-index:5; }
+  .cm { width:100%; border-collapse:separate; border-spacing:4px; font-variant-numeric:tabular-nums; }
+  .cm th { font-size:12px; color:var(--sub); font-weight:500; }
+  .cm td { text-align:center; padding:12px 4px; border-radius:8px; font-size:17px; font-weight:700; }
+  .cm td small { display:block; font-size:11px; font-weight:400; opacity:.8; }
+  .imp { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:14px; }
+  .ib { display:grid; grid-template-columns:minmax(110px, 190px) 1fr; gap:6px 10px; align-items:center; font-size:13px; margin-top:8px; }
+  .ib .bar { height:12px; border-radius:6px; background:var(--c); }
+  .tw { overflow-x:auto; margin-top:8px; max-height:520px; overflow-y:auto; border:1px solid var(--line); border-radius:10px; }
+  table.people { border-collapse:collapse; width:100%; font-size:13px; font-variant-numeric:tabular-nums; min-width:720px; }
+  .people th, .people td { padding:7px 10px; border-bottom:1px solid #f1f3f5; text-align:right; white-space:nowrap; }
+  .people th { position:sticky; top:0; background:#fafbfc; color:var(--sub); font-weight:500; cursor:pointer; user-select:none; }
+  .people th:first-child, .people td:first-child { text-align:left; }
+  .people .grp { text-align:center; color:var(--ink); font-weight:600; background:#f3f5f8; cursor:default; }
+  .g { display:inline-block; min-width:20px; text-align:center; padding:0 5px; border-radius:6px; font-weight:700; font-size:12px; }
+  .gA { background:#e7f6ee; color:var(--good); } .gB { background:#fff4dc; color:var(--warn); } .gC { background:#fdecea; color:var(--bad); }
+  .same { color:var(--good); } .diff { color:var(--bad); }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--sub); margin:6px 0; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; vertical-align:-1px; }
+  details summary { cursor:pointer; font-weight:600; }
+  details p { margin:8px 0; font-size:14px; line-height:1.6; }
+  button:focus-visible, .tab:focus-visible, th:focus-visible { outline:2px solid var(--att); outline-offset:2px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>콤마인드 vs 코그메이트</h1>
+  <span class="chip" id="chip-model">모델 …</span>
+  <a href="/">← 시연 화면</a>
+</header>
+<div class="wrap">
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tab-real" aria-selected="false">실제 참여자 <small id="n-real"></small></button>
+    <button class="tab" role="tab" id="tab-virtual" aria-selected="false">가상 시연 <small id="n-virtual"></small></button>
+  </div>
+  <div class="banner" id="banner" hidden></div>
+
+  <section id="body" hidden>
+    <div class="sum" id="sum"></div>
+
+    <div class="panel" style="margin-top:16px">
+      <h2>AI 예측과 코그메이트 점수 <span class="demo-mark" data-demo>모의 연구 – 가상 데이터</span></h2>
+      <div class="muted">점 하나가 한 사람입니다. 대각선 위에 있을수록 두 검사가 같은 점수를 낸 것입니다. 점선은 등급 경계(15점, 20점)입니다. AI 예측은 모두 <b>그 사람을 빼고 학습한 모델</b>의 값입니다.</div>
+      <div class="row3" id="scatter"></div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <h2>점수 차이 (블랜드-알트만) <span class="demo-mark" data-demo>모의 연구 – 가상 데이터</span></h2>
+      <div class="muted">가로는 두 검사의 평균, 세로는 차이(AI − 코그메이트)입니다. 가운데 선은 평균 차이(치우침), 위아래 선은 사람 95%가 들어가는 차이 범위입니다.</div>
+      <div class="row3" id="ba"></div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <h2>등급(A·B·C) 맞춘 표 <span class="demo-mark" data-demo>모의 연구 – 가상 데이터</span></h2>
+      <div class="muted">줄은 코그메이트 등급, 칸은 AI 예측 등급입니다. 대각선(초록)이 등급이 같은 사람 수입니다. A 20점 이상, B 15~19.9, C 15 미만.</div>
+      <div class="row3" id="cm"></div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <h2>AI가 중요하게 본 지표</h2>
+      <div class="muted">지금 모델이 점수를 정할 때 많이 쓴 행동 지표입니다 (사람별 영향의 평균 크기).</div>
+      <div class="imp" id="imp"></div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <h2>사람별 비교 <span class="demo-mark" data-demo>모의 연구 – 가상 데이터</span></h2>
+      <div class="muted">제목을 누르면 정렬됩니다. 차이는 AI − 코그메이트.</div>
+      <div class="tw"><table class="people" id="people"></table></div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <details>
+        <summary>숫자 읽는 법</summary>
+        <p><b>r (같이 움직이는 정도)</b>: 코그메이트가 높은 사람일수록 AI도 높게 보는지. 1에 가까울수록 좋고, 0이면 관계가 없습니다.</p>
+        <p><b>평균 오차</b>: 한 사람당 두 점수가 평균 몇 점 다른지. 작을수록 좋습니다.</p>
+        <p><b>등급 일치</b>: A·B·C 등급이 같게 나온 사람의 비율. <b>가중 카파</b>는 우연히 맞을 몫을 뺀 일치도(1이 완벽, 0.6 이상이면 꽤 좋음)입니다.</p>
+        <p><b>치우침</b>: AI가 평균적으로 더 높게(+) 또는 낮게(−) 보는지.</p>
+        <p>콤마인드는 코그메이트와 "같은 검사"가 아니라, 위 숫자만큼 비슷한 결과를 내는 교육 속 생활 점검입니다. 질병을 진단하지 않습니다.</p>
+      </details>
+    </div>
+  </section>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (v, d = 1) => (v === null || v === undefined || Number.isNaN(v)) ? '–' : Number(v).toFixed(d);
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const grade = (v) => v === null || v === undefined ? null : v >= 20 ? 'A' : v >= 15 ? 'B' : 'C';
+const gchip = (g) => g ? `<span class="g g${g}">${g}</span>` : '–';
+const COLOR = { attention: 'var(--att)', memory: 'var(--mem)', brain_age: 'var(--age)' };
+let DATA = null, KIND = null, SORT = { col: null, dir: 1 };
+
+async function j(url) { const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r.json(); }
+
+async function init() {
+  const [real, virt] = await Promise.all([j('/api/compare?kind=real'), j('/api/compare?kind=virtual')]);
+  const m = virt.model;
+  $('chip-model').innerHTML = `모델 <b>${m.version ? 'v' + m.version : ''}</b> · 가상 ${m.n_virtual || 0}명 + 실제 ${m.n_real || 0}명`;
+  $('n-real').textContent = real.locked ? '(잠김)' : `${real.n}명`;
+  $('n-virtual').textContent = `${virt.n}명`;
+  const cache = { real, virtual: virt };
+  $('tab-real').onclick = () => show('real', cache.real);
+  $('tab-virtual').onclick = () => show('virtual', cache.virtual);
+  const start = location.hash === '#virtual' ? 'virtual' : location.hash === '#real' ? 'real'
+    : (!real.locked && real.n >= real.min_real) ? 'real' : 'virtual';
+  show(start, cache[start]);
+}
+
+function show(kind, d) {
+  KIND = kind; DATA = d;
+  history.replaceState(null, '', '#' + kind);
+  $('tab-real').setAttribute('aria-selected', kind === 'real');
+  $('tab-virtual').setAttribute('aria-selected', kind === 'virtual');
+  document.querySelectorAll('[data-demo]').forEach(e => e.hidden = kind !== 'virtual');
+  const b = $('banner'); b.hidden = false;
+  if (kind === 'virtual') {
+    b.className = 'banner demo';
+    b.innerHTML = d.n ? `<b>모의 연구 – 가상 데이터</b> · 실제 사람이 아닌 가상 참여자 ${d.n}명입니다. 아래 숫자는 모델 <b>성능이 아니라</b>, 실제 데이터가 들어왔을 때 이 화면이 어떻게 보일지 보여 주는 시연입니다. 성능은 '실제 참여자' 탭에서 실제 데이터로만 잽니다.`
+      : '지금 모델은 실제 데이터만으로 학습해서(실제 50명 이상) 가상 시연이 없습니다. \'실제 참여자\' 탭을 보세요.';
+    $('body').hidden = !d.n;
+  } else if (d.locked) {
+    b.className = 'banner wait'; b.textContent = d.message + ` (지금 실제 ${d.n}명)`; $('body').hidden = true; return;
+  } else if (d.n < d.min_real) {
+    b.className = 'banner wait';
+    b.innerHTML = `<b>측정 전</b> · 실제 참여자 ${d.n}명. 실제 ${d.min_real}명부터 r·평균 오차·등급 일치를 계산합니다. 그 전까지는 점만 보입니다. 현장 기록이 동기화되고 모델이 업데이트되면(매일 새벽 또는 시연 화면의 '지금 다시 학습') 이 화면이 자동으로 채워집니다.`;
+    $('body').hidden = !d.n;
+  } else {
+    b.className = 'banner wait';
+    b.innerHTML = `실제 참여자 <b>${d.n}명</b> · 한 명씩 빼고 학습한 모델로 잰 결과입니다 (모델 v${d.model.version}, 가상 ${d.model.n_virtual}명 + 실제 ${d.model.n_real}명으로 학습).`;
+    $('body').hidden = false;
+  }
+  if ($('body').hidden) return;
+  drawSummary(); drawScatter(); drawBA(); drawCM(); drawImp(); drawPeople();
+}
+
+// ---------------------------------------------------------- 요약
+function drawSummary() {
+  const T = DATA.targets;
+  $('sum').innerHTML = ['attention', 'memory', 'brain_age'].filter(k => T[k]).map(k => {
+    const t = T[k], m = t.metrics;
+    if (!m) return `<div class="panel sumcard" style="--c:${COLOR[k]}"><h3>${t.name}</h3><div class="muted">${KIND === 'real' ? '측정 전' : '자료가 부족합니다'} (${t.n}명)</div></div>`;
+    const unit = k === 'brain_age' ? '세' : '점';
+    const third = t.graded
+      ? `<div><div class="k">등급 일치</div><div class="v">${Math.round(m.grade_agree * 100)}<small>%</small></div><div class="h">가중 카파 ${fmt(m.kappa, 2)}</div></div>`
+      : `<div><div class="k">치우침</div><div class="v">${m.bias >= 0 ? '+' : ''}${fmt(m.bias)}<small>${unit}</small></div><div class="h">AI − 코그메이트</div></div>`;
+    return `<div class="panel sumcard" style="--c:${COLOR[k]}"><h3>${t.name} <span class="demo-mark" ${KIND === 'virtual' ? '' : 'hidden'}>시연</span></h3>
+      <div class="kv"><div><div class="k">같이 움직이는 정도</div><div class="v">${fmt(m.r, 2)}</div><div class="h">r (1에 가까울수록)</div></div>
+      <div><div class="k">평균 오차</div><div class="v">${fmt(m.mae)}<small>${unit}</small></div><div class="h">한 사람당</div></div>${third}</div>
+      <div class="extra">${t.n}명 · 95% 차이 범위 ${fmt(m.loa[0])} ~ ${fmt(m.loa[1])}${unit}${t.graded ? ` · 치우침 ${m.bias >= 0 ? '+' : ''}${fmt(m.bias)}점` : ''}${t.chosen_name ? ' · ' + esc(t.chosen_name) : ''}</div></div>`;
+  }).join('');
+}
+
+// ---------------------------------------------------------- 공통 그림 도구
+function tipper(box) {
+  let t = box.querySelector('.tip');
+  if (!t) { t = document.createElement('div'); t.className = 'tip'; t.hidden = true; box.append(t); }
+  box.onmousemove = (e) => {
+    const d = e.target.closest('[data-tip]');
+    if (!d) { t.hidden = true; return; }
+    t.innerHTML = d.dataset.tip; t.hidden = false;
+    const b = box.getBoundingClientRect();
+    t.style.left = Math.max(0, Math.min(e.clientX - b.left + 12, b.width - t.offsetWidth - 2)) + 'px';
+    t.style.top = (e.clientY - b.top + 14) + 'px';
+  };
+  box.onmouseleave = () => { t.hidden = true; };
+}
+const nice = (lo, hi) => { const s = (hi - lo) > 30 ? 10 : 5; return [Math.floor(lo / s) * s, Math.ceil(hi / s) * s, s]; };
+
+function frame(W, H, P, xr, yr, xlab, ylab) {
+  const sx = v => P.l + (v - xr[0]) / (xr[1] - xr[0]) * (W - P.l - P.r);
+  const sy = v => H - P.b - (v - yr[0]) / (yr[1] - yr[0]) * (H - P.t - P.b);
+  let g = '';
+  for (let v = xr[0]; v <= xr[1] + 1e-9; v += xr[2]) g += `<line x1="${sx(v)}" x2="${sx(v)}" y1="${P.t}" y2="${H - P.b}" stroke="var(--grid)"/><text x="${sx(v)}" y="${H - P.b + 15}" font-size="11" fill="var(--sub)" text-anchor="middle">${v}</text>`;
+  for (let v = yr[0]; v <= yr[1] + 1e-9; v += yr[2]) g += `<line x1="${P.l}" x2="${W - P.r}" y1="${sy(v)}" y2="${sy(v)}" stroke="var(--grid)"/><text x="${P.l - 6}" y="${sy(v) + 4}" font-size="11" fill="var(--sub)" text-anchor="end">${v}</text>`;
+  g += `<text x="${(P.l + W - P.r) / 2}" y="${H - 4}" font-size="12" fill="var(--sub)" text-anchor="middle">${xlab}</text>`;
+  g += `<text x="${P.l}" y="${P.t - 8}" font-size="12" fill="var(--sub)">${ylab}</text>`;
+  return { sx, sy, g };
+}
+
+function pointsOf(t) {
+  return DATA.people.map((p, i) => ({ p, a: t.actual[i], q: t.pred[i] })).filter(d => d.a !== null && d.q !== null);
+}
+
+// ---------------------------------------------------------- 산점도
+function drawScatter() {
+  const T = DATA.targets;
+  $('scatter').innerHTML = ['attention', 'memory', 'brain_age'].filter(k => T[k]).map(k => `<div><div class="muted" style="margin:10px 0 4px;color:${COLOR[k]};font-weight:700">${T[k].name}</div><div class="chart" id="sc-${k}"></div></div>`).join('');
+  for (const k of Object.keys(T)) {
+    const t = T[k], pts = pointsOf(t), el = $('sc-' + k);
+    if (!el) continue;
+    if (!pts.length) { el.innerHTML = '<div class="muted">점이 없습니다</div>'; continue; }
+    const vals = pts.flatMap(d => [d.a, d.q]);
+    const [lo, hi, st] = k === 'brain_age' ? nice(Math.min(...vals) - 2, Math.max(...vals) + 2) : [0, 50, 10];
+    const W = 360, H = 300, P = { l: 38, r: 12, t: 22, b: 36 };
+    const f = frame(W, H, P, [lo, hi, st], [lo, hi, st], '코그메이트', '↑ 콤마인드 AI 예측');
+    let g = f.g + `<line x1="${f.sx(lo)}" y1="${f.sy(lo)}" x2="${f.sx(hi)}" y2="${f.sy(hi)}" stroke="var(--axis)" stroke-width="1.5"/>`;
+    if (t.graded) for (const c of [15, 20]) {
+      g += `<line x1="${f.sx(c)}" x2="${f.sx(c)}" y1="${P.t}" y2="${H - P.b}" stroke="var(--axis)" stroke-dasharray="3 4"/><line x1="${P.l}" x2="${W - P.r}" y1="${f.sy(c)}" y2="${f.sy(c)}" stroke="var(--axis)" stroke-dasharray="3 4"/>`;
+    }
+    const unit = k === 'brain_age' ? '세' : '점';
+    g += pts.map(d => {
+      const same = !t.graded || grade(d.a) === grade(d.q);
+      return `<circle cx="${f.sx(d.a)}" cy="${f.sy(d.q)}" r="4.5" fill="${COLOR[k]}" fill-opacity="${same ? .7 : .25}" stroke="${same ? '#fff' : COLOR[k]}" stroke-width="${same ? 1 : 1.5}" data-tip="${esc(d.p.code || d.p.id)}${d.p.age ? ' · ' + d.p.age + '세' : ''}<br>코그메이트 ${fmt(d.a)}${unit} · AI ${fmt(d.q)}${unit}${t.graded ? `<br>등급 ${grade(d.a)} → ${grade(d.q)}` : ''}"/>`;
+    }).join('');
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${t.name}: AI 예측과 코그메이트 점수 산점도">${g}</svg>`
+      + (t.graded ? '<div class="legend"><span><i style="background:' + COLOR[k] + '"></i>등급 같음</span><span><i style="background:transparent;border:1.5px solid ' + COLOR[k] + '"></i>등급 다름</span></div>' : '');
+    tipper(el);
+  }
+}
+
+// ---------------------------------------------------------- 블랜드-알트만
+function drawBA() {
+  const T = DATA.targets;
+  $('ba').innerHTML = ['attention', 'memory', 'brain_age'].filter(k => T[k]).map(k => `<div><div class="muted" style="margin:10px 0 4px;color:${COLOR[k]};font-weight:700">${T[k].name}</div><div class="chart" id="ba-${k}"></div></div>`).join('');
+  for (const k of Object.keys(T)) {
+    const t = T[k], pts = pointsOf(t).map(d => ({ ...d, mean: (d.a + d.q) / 2, diff: d.q - d.a })), el = $('ba-' + k);
+    if (!el) continue;
+    if (!pts.length) { el.innerHTML = '<div class="muted">점이 없습니다</div>'; continue; }
+    const m = t.metrics;
+    const xs = pts.map(d => d.mean), ds = pts.map(d => d.diff).concat(m ? m.loa : []);
+    const [xl, xh, xst] = nice(Math.min(...xs) - 1, Math.max(...xs) + 1);
+    const lim = Math.max(5, Math.ceil(Math.max(...ds.map(Math.abs)) / 5) * 5);
+    const W = 360, H = 260, P = { l: 38, r: 64, t: 22, b: 36 };
+    const f = frame(W, H, P, [xl, xh, xst], [-lim, lim, lim > 10 ? 10 : 5], '두 검사의 평균', '↑ 차이 (AI − 코그메이트)');
+    let g = f.g + `<line x1="${P.l}" x2="${W - P.r}" y1="${f.sy(0)}" y2="${f.sy(0)}" stroke="var(--axis)" stroke-width="1.5"/>`;
+    if (m) {
+      const ln = (v, lab, dash) => `<line x1="${P.l}" x2="${W - P.r}" y1="${f.sy(v)}" y2="${f.sy(v)}" stroke="${COLOR[k]}" stroke-width="1.5" ${dash ? 'stroke-dasharray="5 4"' : ''}/><text x="${W - P.r + 4}" y="${f.sy(v) + 4}" font-size="11" fill="var(--ink)">${lab} ${v >= 0 ? '+' : ''}${fmt(v)}</text>`;
+      g += ln(m.bias, '평균', false) + ln(m.loa[0], '하한', true) + ln(m.loa[1], '상한', true);
+    }
+    const unit = k === 'brain_age' ? '세' : '점';
+    g += pts.map(d => `<circle cx="${f.sx(d.mean)}" cy="${f.sy(Math.max(-lim, Math.min(lim, d.diff)))}" r="4" fill="${COLOR[k]}" fill-opacity=".6" stroke="#fff" data-tip="${esc(d.p.code || d.p.id)}<br>평균 ${fmt(d.mean)}${unit} · 차이 ${d.diff >= 0 ? '+' : ''}${fmt(d.diff)}${unit}"/>`).join('');
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${t.name}: 두 검사 점수 차이 그림">${g}</svg>`;
+    tipper(el);
+  }
+}
+
+// ---------------------------------------------------------- 등급표
+function drawCM() {
+  const T = DATA.targets, cats = ['A', 'B', 'C'];
+  $('cm').innerHTML = ['attention', 'memory'].filter(k => T[k]).map(k => {
+    const t = T[k];
+    if (!t.confusion) return `<div><div class="muted" style="margin:10px 0 4px;color:${COLOR[k]};font-weight:700">${t.name}</div><div class="muted">${KIND === 'real' ? '측정 전' : '자료 부족'}</div></div>`;
+    const tot = t.confusion.flat().reduce((a, b) => a + b, 0) || 1;
+    const rows = t.confusion.map((r, i) => `<tr><th>코그 ${cats[i]}</th>${r.map((v, jj) => {
+      const diag = i === jj, a = Math.min(1, v / tot * 2.2);
+      const bg = diag ? `rgba(30,132,73,${0.12 + a * .6})` : `rgba(192,57,43,${v ? 0.06 + a * .5 : 0})`;
+      return `<td style="background:${bg};color:${a > .45 ? '#fff' : 'var(--ink)'}">${v}<small>${Math.round(v / tot * 100)}%</small></td>`;
+    }).join('')}</tr>`).join('');
+    return `<div><div class="muted" style="margin:10px 0 4px;color:${COLOR[k]};font-weight:700">${t.name} · 등급 일치 ${Math.round(t.metrics.grade_agree * 100)}%</div>
+      <table class="cm" aria-label="${t.name} 등급 비교표"><tr><th></th>${cats.map(c => `<th>AI ${c}</th>`).join('')}</tr>${rows}</table>
+      <div class="muted">코그메이트가 C인데 AI가 A·B로 본 사람: <b>${t.confusion[2][0] + t.confusion[2][1]}명</b> (놓친 사람)</div></div>`;
+  }).join('') + `<div class="muted" style="align-self:center">초록 칸이 많을수록 두 검사의 등급이 같습니다.<br>맨 아래 줄(코그메이트 C)에서 AI도 C로 본 사람이 많아야, 관심이 필요한 분을 놓치지 않습니다.</div>`;
+}
+
+// ---------------------------------------------------------- 중요 지표
+const NAMES = { pf_age: '나이 (보정)', pf_eduYears: '교육연수 (보정)', pf_digital: '기기 사용 (보정)', pf_tremor: '손떨림·관절 (보정)' };
+const pretty = (c) => NAMES[c] || c.replace(/^([A-Z]\d+)_/, '$1 ').replace(/_/g, ' ');
+function drawImp() {
+  const T = DATA.targets;
+  $('imp').innerHTML = ['attention', 'memory'].filter(k => T[k] && T[k].importance).map(k => {
+    const im = T[k].importance, mx = Math.max(...im.map(x => x[1])) || 1;
+    return `<div><div class="muted" style="margin-top:8px;color:${COLOR[k]};font-weight:700">${T[k].name} · ${esc(T[k].chosen_name || '')}</div>
+      <div class="ib" style="--c:${COLOR[k]}">${im.map(([c, v]) => `<div>${esc(pretty(c))}</div><div style="display:flex;align-items:center;gap:6px"><div class="bar" style="width:${Math.max(2, v / mx * 100)}%"></div><span class="muted">${fmt(v, 2)}</span></div>`).join('')}</div></div>`;
+  }).join('');
+}
+
+// ---------------------------------------------------------- 사람별 표
+function drawPeople() {
+  const T = DATA.targets;
+  const rows = DATA.people.map((p, i) => {
+    const r = { code: p.code || p.id, age: p.age };
+    for (const k of ['attention', 'memory', 'brain_age']) if (T[k]) { r[k + '_a'] = T[k].actual[i]; r[k + '_p'] = T[k].pred[i]; r[k + '_d'] = (T[k].actual[i] !== null && T[k].pred[i] !== null) ? T[k].pred[i] - T[k].actual[i] : null; }
+    return r;
+  });
+  if (SORT.col) rows.sort((a, b) => ((a[SORT.col] ?? -1e9) > (b[SORT.col] ?? -1e9) ? 1 : -1) * SORT.dir);
+  const cols = [['code', '참여번호'], ['age', '나이']];
+  const grp = [['', 2]];
+  for (const k of ['attention', 'memory', 'brain_age']) if (T[k]) { cols.push([k + '_a', '코그메이트'], [k + '_p', 'AI'], [k + '_d', '차이']); if (T[k].graded) cols.push([k + '_g', '등급']); grp.push([T[k].name, T[k].graded ? 4 : 3]); }
+  const cell = (r, c) => {
+    if (c.endsWith('_g')) { const k = c.slice(0, -2), ga = grade(r[k + '_a']), gp = grade(r[k + '_p']); return `${gchip(ga)} → ${gchip(gp)} <span class="${ga === gp ? 'same' : 'diff'}">${ga === gp ? '같음' : '다름'}</span>`; }
+    if (c.endsWith('_d')) return r[c] === null ? '–' : `${r[c] >= 0 ? '+' : ''}${fmt(r[c])}`;
+    if (c === 'code') return esc(r.code);
+    if (c === 'age') return r.age ?? '–';
+    return fmt(r[c]);
+  };
+  $('people').innerHTML = `<thead><tr>${grp.map(([n, s]) => `<th class="grp" colspan="${s}">${n}</th>`).join('')}</tr><tr>${cols.map(([c, n]) => `<th data-col="${c}" tabindex="0">${n}${SORT.col === c ? (SORT.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead>`
+    + `<tbody>${rows.map(r => `<tr>${cols.map(([c]) => `<td>${cell(r, c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  $('people').querySelectorAll('th[data-col]').forEach(th => {
+    const go = () => { const c = th.dataset.col; if (c.endsWith('_g')) return; SORT = { col: c, dir: SORT.col === c ? -SORT.dir : 1 }; drawPeople(); };
+    th.onclick = go; th.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  });
+}
+
+init().catch(e => { $('banner').hidden = false; $('banner').className = 'banner wait'; $('banner').textContent = '불러오지 못했습니다: ' + e.message; });
+</script>
+</body>
+</html>

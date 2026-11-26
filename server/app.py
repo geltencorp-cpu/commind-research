@@ -8,6 +8,8 @@ GET  /api/model               모델 카드 (학습 데이터, 선택 모델, �
 GET  /api/history             AI 모델 업데이트 기록 (models/history.json)
 POST /api/model/update        지금 다시 학습 (실제 데이터가 늘었을 때만 새 버전)
 GET  /api/model/update        다시 학습 진행 상태
+GET  /dashboard                콤마인드 vs 코그메이트 비교 대시보드
+GET  /api/compare?kind=real   비교 결과 (real: 실제 참여자 / virtual: 가상 시연, '모의 연구 – 가상 데이터')
 GET  /api/oof                 실제 참여자의 교차검증 예측 vs 코그메이트 (산점도)
 GET  /api/people              학습 데이터 참여자 목록 (가상/실제 표시)
 POST /api/score/person/{id}   학습 데이터의 한 사람 결과 (그 사람을 빼고 학습한 교차검증 예측 포함)
@@ -164,6 +166,76 @@ def _table_rows():
 @app.get("/")
 def index():
     return FileResponse(HERE / "static" / "index.html")
+
+
+@app.get("/dashboard")
+def dashboard():
+    return FileResponse(HERE / "static" / "dashboard.html")
+
+
+@app.get("/api/compare")
+def compare(kind: str = "real"):
+    """콤마인드(AI 예측) vs 코그메이트 비교.
+    예측은 모두 '그 사람을 빼고 학습한 모델'의 값(LOOCV)이라 학습에 쓴 사람도 공정하게 비교됨.
+    kind=real: 실제 참여자 (비밀번호가 걸려 있을 때만, 10명 이상일 때 성능으로 표시)
+    kind=virtual: 가상 참여자 시연 (모의 연구 – 가상 데이터. 성능이 아니라 화면 시연용)"""
+    from commind_ai.config import MIN_REAL_FOR_PERF, TARGETS
+    from commind_ai.model import _metrics
+    model, table = M()
+    o = model.oof
+    n_all = len(o["id"])
+    real = np.array(o.get("real", [model.card["source"] == "real"] * n_all), bool)
+    out = {"kind": kind, "model": model_info(model), "min_real": MIN_REAL_FOR_PERF,
+           "history": [{k: e.get(k) for k in ("version", "date", "n_virtual", "n_real", "perf")} for e in versions.load_history()]}
+    if kind == "real":
+        if not real_allowed():
+            return {**out, "locked": True, "n": int(real.sum()),
+                    "message": "접속 비밀번호(server/.env 의 COMMIND_PASSWORD)를 정하면 실제 비교가 보입니다."}
+        mask = real
+    else:
+        mask = ~real
+    n = int(mask.sum())
+    out.update({"locked": False, "n": n})
+    if kind == "real" and n < MIN_REAL_FOR_PERF:
+        out["status"] = f"측정 전 (실제 {n}명 · {MIN_REAL_FOR_PERF}명부터)"
+    tbl = table.reset_index(drop=True)
+    if len(tbl) != n_all:
+        tbl = None
+    idx = np.where(mask)[0]
+    people = []
+    for i in idx:
+        r = {"id": o["id"][i]}
+        if tbl is not None:
+            r["code"] = str(tbl.loc[i, "participantCode"]) if "participantCode" in tbl else r["id"]
+            r["age"] = tbl.loc[i, "pf_age"] if "pf_age" in tbl else None
+        people.append(r)
+    targets = {}
+    keys = list(TARGETS) + (["brain_age"] if "brain_age" in o else [])
+    for key in keys:
+        col = TARGETS[key]["col"] if key in TARGETS else "cg_brainAge"
+        name = TARGETS[key]["name"] if key in TARGETS else "뇌 나이"
+        y = np.asarray(o[col], float)[mask]
+        p = np.asarray(o[key], float)[mask]
+        ok = ~(np.isnan(y) | np.isnan(p))
+        graded = key in TARGETS
+        t = {"name": name, "graded": graded, "n": int(ok.sum()),
+             "actual": [float(v) if not np.isnan(v) else None for v in y],
+             "pred": [round(float(v), 1) if not np.isnan(v) else None for v in p]}
+        if ok.sum() >= 3 and (kind != "real" or ok.sum() >= MIN_REAL_FOR_PERF):
+            t["metrics"] = _metrics(y[ok], p[ok], graded=graded)
+            if graded:
+                cats = ["A", "B", "C"]
+                cm = [[0] * 3 for _ in cats]
+                for a, b in zip(y[ok], p[ok]):
+                    cm[cats.index(grade(a))][cats.index(grade(b))] += 1
+                t["confusion"] = cm
+        if key in model.card["targets"]:
+            t["importance"] = (model.card["targets"][key].get("importance") or [])[:8]
+            t["chosen_name"] = model.card["targets"][key].get("chosen_name")
+        targets[key] = t
+    out["targets"] = targets
+    out["people"] = people
+    return _clean(out)
 
 
 @app.get("/api/health")
