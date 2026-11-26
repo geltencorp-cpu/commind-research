@@ -9,8 +9,9 @@
 4) 학습
        python3 train.py --data data/training.csv --source real
 
-빼는 기준: 참여번호가 없거나 T로 시작(진행자 시험), 코그메이트 점수가 없거나 집중력 0.0(검사 미완료).
-같은 사람이 여러 번 했으면 첫 검사만 씁니다(연습 효과를 피하려고).
+빼는 기준: 참여번호가 없거나 T로 시작(진행자 시험), 코그메이트 점수가 없거나 집중력 0.0(검사 미완료),
+지정 기록ID(config.EXCLUDE_RECORD_IDS). 같은 사람이 여러 번 했으면 첫 검사만 씁니다(연습 효과를 피하려고).
+자동 동기화를 쓰면 이 단계 없이 update_model.py 가 알아서 합니다. 손으로 내려받았을 때만 씁니다.
 """
 import argparse
 import re
@@ -19,6 +20,7 @@ from pathlib import Path
 import pandas as pd
 
 from commind_ai.config import ADJUST, BRAIN_AGE_COL, RULE_ABILITIES, TARGETS, feature_list
+from commind_ai.dataset import clean_real
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -43,18 +45,8 @@ def main():
     d = f.merge(s, left_on="기록ID", right_on="recordId", how="inner")
     log = [f"지표 {len(f)}줄, 시트 {len(s)}줄 → 기록ID로 이어진 줄 {len(d)}"]
 
-    d["participantCode"] = d["participantCode"].fillna(d.get("연구참여번호")).astype(str).str.strip()
-    n0 = len(d)
-    d = d[(d["participantCode"] != "") & (d["participantCode"].str.lower() != "nan") & ~d["participantCode"].str.upper().str.startswith("T")]
-    log.append(f"참여번호 없음·T로 시작 제외 {n0 - len(d)}")
-    for c in ("cg_attention", "cg_memory", BRAIN_AGE_COL):
-        d[c] = pd.to_numeric(d[c], errors="coerce")
-    n0 = len(d)
-    d = d[d["cg_attention"].notna() & d["cg_memory"].notna() & (d["cg_attention"] > 0)]
-    log.append(f"코그메이트 없음·집중력 0.0 제외 {n0 - len(d)}")
-    n0 = len(d)
-    d = d.sort_values("검사시작").drop_duplicates("participantCode", keep="first")
-    log.append(f"같은 사람 재검사 제외 {n0 - len(d)}")
+    d["participantCode"] = d["participantCode"].fillna(d.get("연구참여번호"))
+    d = clean_real(d, log)   # T·코그메이트 미완료·지정 기록ID·재검사 제외 (동기화 학습과 같은 기준)
 
     cols = ["participantCode", "기록ID"] + [c for c, _, _ in ADJUST]
     for t in TARGETS.values():

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>콤마인드 AI · 우리 서버</title>
 <style>
-  :root { --ink:#1f2933; --sub:#5f6b7a; --line:#e3e8ee; --bg:#f6f8fa; --card:#fff; --att:#5b4bd6; --mem:#0f8a6a; --age:#c2541d; --good:#1e8449; --bad:#c0392b; --warn:#b7791f; }
+  :root { --virt:#e0a33a; --real:#2a6fdb; --ink:#1f2933; --sub:#5f6b7a; --line:#e3e8ee; --bg:#f6f8fa; --card:#fff; --att:#5b4bd6; --mem:#0f8a6a; --age:#c2541d; --good:#1e8449; --bad:#c0392b; --warn:#b7791f; }
   * { box-sizing: border-box; }
   body { margin:0; font-family: "Pretendard","Noto Sans KR","Apple SD Gothic Neo",system-ui,sans-serif; color:var(--ink); background:var(--bg); }
   header { display:flex; align-items:center; gap:14px; flex-wrap:wrap; padding:16px 28px; background:#fff; border-bottom:1px solid var(--line); }
@@ -59,6 +59,28 @@
   .card th { color:var(--sub); font-weight:500; }
   svg text { font-family: inherit; }
   .hidden { display:none; }
+  .list div > span { white-space:nowrap; }
+  .tagsrc { white-space:nowrap; font-size:11px; padding:1px 6px; border-radius:8px; margin-left:4px; }
+  .t-virtual_gen, .t-virtual_sheet { background:#fdf3e1; color:#8a5a00; } .t-real { background:#e6effc; color:#1d4f9c; } .t-test { background:#f1f3f5; color:#5f6b7a; border:1px dashed #9aa5b1; }
+  .syncline { font-size:12px; color:var(--sub); margin:4px 0 6px; }
+  .syncline.bad { color:var(--warn); }
+  .vers { display:flex; gap:10px; overflow-x:auto; padding-bottom:6px; }
+  .ver { flex:0 0 190px; border:1px solid var(--line); border-radius:12px; padding:10px 12px; background:#fff; font-size:13px; }
+  .ver.cur { border:2px solid var(--real); }
+  .ver .vh { display:flex; justify-content:space-between; align-items:baseline; }
+  .ver .vh b { font-size:17px; }
+  .stack { display:flex; gap:2px; height:14px; margin:8px 0 4px; }
+  .stack span { display:block; height:14px; }
+  .stack span:first-child { border-radius:4px 0 0 4px; } .stack span:last-child { border-radius:0 4px 4px 0; } .stack span:only-child { border-radius:4px; }
+  .legend { display:flex; gap:14px; font-size:12px; color:var(--sub); margin:6px 0; flex-wrap:wrap; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:4px; vertical-align:-1px; }
+  .perfgrid { display:grid; grid-template-columns: repeat(3, 1fr); gap:14px; margin-top:10px; }
+  @media (max-width: 960px) { .perfgrid { grid-template-columns: 1fr; } }
+  .btn { padding:7px 14px; border-radius:8px; border:1px solid var(--real); background:var(--real); color:#fff; cursor:pointer; font-size:14px; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .bigline { font-size:16px; margin:2px 0 10px; }
+  .bigline b { font-size:18px; }
+  #tip { position:fixed; pointer-events:none; background:#1f2933; color:#fff; font-size:12px; padding:6px 8px; border-radius:6px; display:none; z-index:10; line-height:1.4; }
   .spin { color:var(--sub); font-size:14px; }
 </style>
 </head>
@@ -68,10 +90,13 @@
   <span class="chip" id="chip-model">모델 …</span>
   <span class="chip" id="chip-llm">언어모델 …</span>
 </header>
-<div class="banner hidden" id="banner">이 화면의 모델은 <b>가상 데이터로 학습한 시연용 모델</b>입니다(모의 연구 – 가상 데이터). 실제 판정에 쓰지 않습니다. 현장 데이터가 모이면 같은 코드로 다시 학습합니다.</div>
+<div class="banner hidden" id="banner"></div>
 <main>
   <aside class="panel">
-    <h2>참여자 고르기</h2>
+    <h2>현장 기록 <small class="muted">(자동 동기화 · 5분마다)</small></h2>
+    <div class="syncline" id="syncline">…</div>
+    <div class="list" id="records" style="max-height:300px"></div>
+    <h2 style="margin-top:16px">학습 데이터 참여자</h2>
     <div class="muted">학습 데이터의 참여자를 누르면, <b>그 사람을 빼고 학습한 모델</b>의 예측(교차검증)과 코그메이트 실제 점수를 나란히 보여 줍니다.</div>
     <div class="list" id="people"></div>
     <label class="drop" id="drop">앱 원시 기록 파일(JSON) 올리기<br><small>드라이브 COMMIND_원시기록 폴더의 파일</small>
@@ -98,10 +123,24 @@
     </div>
     <div class="row2">
       <div class="panel card"><h2>모델 카드</h2><div id="card"></div></div>
-      <div class="panel"><h2>전체 참여자: AI 예측 vs 코그메이트 (교차검증)</h2><div id="scatter"></div></div>
+      <div class="panel"><h2>실제 참여자: AI 예측 vs 코그메이트 (교차검증)</h2><div id="scatter"></div></div>
+    </div>
+    <div class="panel" style="margin-top:14px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <h2 style="margin:0">AI 모델 업데이트 기록</h2>
+        <span><span class="muted" id="updmsg"></span> <button class="btn" id="updbtn">지금 다시 학습</button></span>
+      </div>
+      <div class="bigline" id="curmodel"></div>
+      <div class="legend"><span><i style="background:var(--virt)"></i>가상 (모의 연구 – 가상 데이터)</span><span><i style="background:var(--real)"></i>실제 (현장)</span></div>
+      <div class="vers" id="vers"></div>
+      <h2 style="margin-top:14px">버전별 성능 <small class="muted">실제 데이터로만 잽니다 (한 명씩 빼고 확인, 실제 10명부터)</small></h2>
+      <div class="legend"><span><i style="background:var(--att)"></i>주의·집중력</span><span><i style="background:var(--mem)"></i>기억력</span></div>
+      <div class="perfgrid" id="perf"></div>
+      <div class="muted" style="margin-top:6px">새 버전은 실제 데이터가 늘었을 때만 만들어집니다 (하루 한 번 자동 + 이 버튼). 실제 50명부터는 가상 데이터를 빼고 실제만으로 학습합니다.</div>
     </div>
   </section>
 </main>
+<div id="tip"></div>
 <script>
 const $ = (id) => document.getElementById(id);
 const fmt = (v, d = 1) => (v === null || v === undefined) ? '–' : Number(v).toFixed(d);
@@ -112,23 +151,66 @@ async function j(url, opt) { const r = await fetch(url, opt); if (!r.ok) throw n
 
 async function init() {
   const h = await j('/api/health');
-  const virt = h.model.source === 'virtual';
-  $('chip-model').innerHTML = `모델 <b>${virt ? '가상' : '현장'} ${h.model.n}명</b>으로 학습`;
-  $('banner').classList.toggle('hidden', !virt);
+  HEALTH = h;
+  const mi = h.model;
+  $('chip-model').innerHTML = `모델 <b>${mi.version ? 'v' + mi.version : ''}</b> · ${mixText(mi)}`;
+  $('banner').classList.toggle('hidden', !mi.n_virtual);
+  $('banner').innerHTML = `이 화면의 AI 모델은 <b>${mixText(mi)}</b>으로 학습했습니다. 가상 데이터는 <b>모의 연구 – 가상 데이터</b>(실제 사람 아님)이고, 성능(r·평균 오차·등급 일치)은 실제 데이터로만 잽니다.` + (mi.n_real ? '' : ' 실제 판정에 쓰지 않습니다.');
   const o = h.ollama;
   $('chip-llm').className = 'chip ' + (o.running && o.installed ? 'on' : 'off');
   $('chip-llm').innerHTML = o.running ? (o.installed ? `언어모델 <b>${o.model}</b> 연결됨` : `올라마는 켜져 있지만 <b>${o.model}</b> 미설치`) : '올라마 꺼짐 · 기본 문장 사용';
   CARD = await j('/api/model');
   drawCard(); drawScatter();
   const ppl = await j('/api/people');
-  $('people').innerHTML = ppl.map(p => `<div data-id="${p.participantCode}">${p.participantCode} <small>${p.pf_age}세 · 집중 ${fmt(p.cg_attention)} · 기억 ${fmt(p.cg_memory)}</small></div>`).join('');
+  $('people').innerHTML = ppl.map(p => `<div data-id="${esc(p.uid)}"><span>${esc(p.participantCode || p.uid)}${srcTag(p.source)}</span><small>${fmt(p.pf_age, 0)}세 · 집중 ${fmt(p.cg_attention)} · 기억 ${fmt(p.cg_memory)}</small></div>`).join('');
   $('people').onclick = (e) => { const d = e.target.closest('[data-id]'); if (d) pick(d.dataset.id, d); };
+  $('records').onclick = (e) => { const d = e.target.closest('[data-rid]'); if (d) pickRecord(d.dataset.rid, d); };
   $('file').onchange = upload;
+  $('updbtn').onclick = startUpdate;
+  loadRecords(); drawHistory();
+  setInterval(loadRecords, 60000);
+}
+
+let HEALTH = null;
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const mixText = (m) => `가상 ${m.n_virtual || 0}명 + 실제 ${m.n_real || 0}명`;
+const SRC = { virtual_gen: '가상', virtual_sheet: '가상·시트', real: '실제' };
+const srcTag = (s) => s ? `<span class="tagsrc t-${s}">${SRC[s] || s}</span>` : '';
+const testTag = '<span class="tagsrc t-test">시험</span>';
+
+async function loadRecords() {
+  let r;
+  try { r = await j('/api/records'); } catch (e) { $('syncline').innerText = '현장 기록을 읽지 못했습니다'; return; }
+  const st = r.sync || {};
+  const when = (t) => t ? String(t).replace('T', ' ').slice(5, 16) : '';
+  $('syncline').className = 'syncline' + (st.ok ? '' : ' bad');
+  $('syncline').innerHTML = st.ok ? `마지막 동기화 ${when(st.at)} · ${esc(st.message)}`
+    : `동기화 멈춤: ${esc(st.message || '')}` + (st.last_ok_at ? ` (마지막 성공 ${when(st.last_ok_at)})` : '');
+  if (r.locked) { $('records').innerHTML = `<div style="cursor:default"><small>${esc(r.message)} (받은 기록 ${r.count}건)</small></div>`; return; }
+  if (!r.records.length) { $('records').innerHTML = '<div style="cursor:default"><small>아직 받은 현장 기록이 없습니다</small></div>'; return; }
+  const sel = document.querySelector('#records .sel'); const selId = sel && sel.dataset.rid;
+  $('records').innerHTML = r.records.map(x => {
+    const p = x.pred || {};
+    const pa = p.attention ? fmt(p.attention.score) : '–', pm = p.memory ? fmt(p.memory.score) : '–';
+    const cg = x.cogmate.cg_attention !== undefined ? ` · 코그 ${fmt(x.cogmate.cg_attention)}/${fmt(x.cogmate.cg_memory)}` : '';
+    return `<div data-rid="${esc(x.recordId)}" class="${x.recordId === selId ? 'sel' : ''}"><span>${esc(x.participantCode || '(번호 없음)')}${x.test ? testTag : ''}${x.in_training ? srcTag('real') : ''}</span><small>${when(x.at)} · AI ${pa}/${pm}${cg}${x.has_raw ? '' : ' · 시트값'}</small></div>`;
+  }).join('');
+}
+
+async function pickRecord(rid, el) {
+  document.querySelectorAll('#people div, #records div').forEach(x => x.classList.toggle('sel', x === el));
+  $('who').innerText = '현장 기록';
+  $('report').innerHTML = '<span class="spin">리포트를 쓰는 중입니다…</span>'; $('src').innerText = '';
+  try {
+    const r = await j(`/api/score/record/${encodeURIComponent(rid)}`, { method: 'POST' });
+    $('who').innerHTML = `참여번호 ${esc(r.participantCode || '(없음)')}${r.test ? testTag + ' <small class="muted">진행자 시험 기록 · 학습에서 뺌</small>' : ''}${r.from_raw ? '' : ' <small class="muted">(원시 기록 전 · 시트 값으로 계산)</small>'}`;
+    show(r);
+  } catch (e) { $('report').innerText = '기록을 읽지 못했습니다: ' + e.message; }
 }
 
 async function pick(id, el) {
-  document.querySelectorAll('#people div').forEach(x => x.classList.toggle('sel', x === el));
-  $('who').innerText = `참여번호 ${id}`;
+  document.querySelectorAll('#people div, #records div').forEach(x => x.classList.toggle('sel', x === el));
+  $('who').innerHTML = `참여자 ${esc(el ? el.querySelector('span').innerText : id)} ${el ? el.querySelector('.tagsrc')?.outerHTML || '' : ''}`;
   $('report').innerHTML = '<span class="spin">리포트를 쓰는 중입니다…</span>'; $('src').innerText = '';
   show(await j(`/api/score/person/${encodeURIComponent(id)}`, { method: 'POST' }));
 }
@@ -177,6 +259,7 @@ function show(r) {
     const s = r.report.source === 'ollama' ? `우리 서버의 언어모델 <b>${r.report.model}</b>이 작성 · 안전장치 통과` : `기본 문장(규칙)으로 작성`;
     $('src').innerHTML = s + (r.report.guard && r.report.guard.length ? ` · 사유: ${r.report.guard.join(' / ')}` : '');
   }
+  if (r.model_info) $('src').innerHTML += `<br>점수를 낸 AI 모델: ${r.model_info.version ? 'v' + r.model_info.version + ' · ' : ''}${mixText(r.model_info)}`;
 }
 
 function factors(el, items, color) {
@@ -198,18 +281,20 @@ function drawCard() {
   const t = CARD.targets, rows = [];
   for (const k of ['attention', 'memory', 'brain_age']) {
     if (!t[k]) continue;
-    const l = t[k].loocv;
-    const cmp = t[k].compare ? Object.entries(t[k].compare).map(([n, v]) => `${n === 'linear' ? '선형' : 'XGBoost'} ${fmt(v.mae, 2)}`).join(' / ') : `나이만 ${fmt(t[k].age_only_mae, 2)}`;
-    rows.push(`<tr><td><b>${t[k].name}</b><br><small>${t[k].chosen_name}</small></td><td>${fmt(l.r, 2)}</td><td>${fmt(l.mae, 1)}</td><td>${l.grade_agree !== undefined ? Math.round(l.grade_agree * 100) + '%' : '–'}</td><td><small>${cmp}</small></td></tr>`);
+    const l = t[k].perf;
+    rows.push(l ? `<tr><td><b>${t[k].name}</b><br><small>${t[k].chosen_name}</small></td><td>${fmt(l.r, 2)}</td><td>${fmt(l.mae, 1)}</td><td>${l.grade_agree !== undefined ? Math.round(l.grade_agree * 100) + '%' : '–'}</td></tr>`
+      : `<tr><td><b>${t[k].name}</b><br><small>${t[k].chosen_name}</small></td><td colspan="3" class="muted">측정 전</td></tr>`);
   }
   const imp = (k) => (t[k].importance || []).slice(0, 4).map(x => x[0].replace(/_/g, ' ')).join(', ');
-  $('card').innerHTML = `<div class="muted">학습: ${CARD.source === 'virtual' ? '가상' : '현장'} ${CARD.n}명 · ${CARD.trained_at.replace('T', ' ')} · 검증: 한 명씩 빼고 확인(LOOCV)</div>
-    <table><tr><th>점수</th><th>r</th><th>평균 오차</th><th>등급 일치</th><th>후보 모델 오차 비교</th></tr>${rows.join('')}</table>
+  const n_real = CARD.n_real ?? (CARD.source === 'real' ? CARD.n : 0), n_virt = CARD.n_virtual ?? (CARD.n - n_real);
+  $('card').innerHTML = `<div class="muted">${CARD.version ? '버전 v' + CARD.version + ' · ' : ''}학습: 가상 ${n_virt}명 + 실제 ${n_real}명${CARD.real_weight ? ` (실제 1명 = 가상 ${CARD.real_weight}명 무게)` : ''} · ${CARD.trained_at.replace('T', ' ')}<br>성능: ${esc(CARD.perf_status || '측정 전')}</div>
+    <table><tr><th>점수</th><th>r</th><th>평균 오차</th><th>등급 일치</th></tr>${rows.join('')}</table>
     <div class="muted" style="margin-top:8px">중요 지표 · 주의·집중력: ${imp('attention')}<br>중요 지표 · 기억력: ${imp('memory')}</div>`;
 }
 
 async function drawScatter() {
   const o = await j('/api/oof');
+  if (!o.n_real) { $('scatter').innerHTML = '<div class="muted" style="padding:30px 0;text-align:center">실제 참여자 기록이 모이면 여기에 표시됩니다.<br>가상 데이터로 잰 결과는 성능으로 보여 주지 않습니다.</div>'; return; }
   const W = 460, H = 270, P = 34, lo = 0, hi = 50;
   const sx = v => P + (v - lo) / (hi - lo) * (W - P - 10), sy = v => H - P - (v - lo) / (hi - lo) * (H - P - 26);
   let g = `<line x1="${sx(lo)}" y1="${sy(lo)}" x2="${sx(hi)}" y2="${sy(hi)}" stroke="#c5ccd5" stroke-dasharray="4 4"/>`;
@@ -219,7 +304,70 @@ async function drawScatter() {
   $('scatter').innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%">${g}
     <text x="${W / 2}" y="${H - 1}" font-size="12" fill="#5f6b7a" text-anchor="middle">코그메이트 실제 점수</text>
     <text x="${P + 6}" y="12" font-size="12" fill="#5f6b7a">↑ AI 예측</text></svg>
-    <div class="muted"><span style="color:#5b4bd6">●</span> 주의·집중력 &nbsp; <span style="color:#0f8a6a">●</span> 기억력 &nbsp; 점선에 가까울수록 정확</div>`;
+    <div class="muted"><span style="color:#5b4bd6">●</span> 주의·집중력 &nbsp; <span style="color:#0f8a6a">●</span> 기억력 &nbsp; 실제 ${o.n_real}명 · 점선에 가까울수록 정확</div>`;
+}
+
+// ---------------------------------------------------------- AI 모델 업데이트 기록
+const tip = (e, html) => { const t = $('tip'); if (!html) { t.style.display = 'none'; return; } t.innerHTML = html; t.style.display = 'block'; t.style.left = Math.min(e.clientX + 12, innerWidth - 220) + 'px'; t.style.top = (e.clientY + 12) + 'px'; };
+
+async function drawHistory() {
+  const { history: H, current: cur } = await j('/api/history');
+  $('curmodel').innerHTML = `지금 모델: <b>${cur.version ? 'v' + cur.version : '(기록 전 모델)'}</b> · <b>가상 ${cur.n_virtual || 0}명 + 실제 ${cur.n_real || 0}명</b> <span class="muted">· ${esc(cur.perf_status || '')}</span>`;
+  if (!H.length) { $('vers').innerHTML = '<div class="muted">아직 업데이트 기록이 없습니다. python3 update_model.py 로 첫 버전을 만듭니다.</div>'; $('perf').innerHTML = ''; return; }
+  const mx = Math.max(...H.map(e => e.n_virtual + e.n_real), 1);
+  $('vers').innerHTML = H.slice().reverse().map(e => {
+    const tot = e.n_virtual + e.n_real, w = tot / mx * 100;
+    const segs = [e.n_virtual ? `<span style="width:${e.n_virtual / tot * w}%;background:var(--virt)" data-tip="가상 ${e.n_virtual}명 (생성 ${e.n_virtual_gen} · 시트 ${e.n_virtual_sheet})"></span>` : '',
+                  e.n_real ? `<span style="width:${e.n_real / tot * w}%;background:var(--real)" data-tip="실제 ${e.n_real}명"></span>` : ''].join('');
+    const pf = e.perf && e.perf.attention ? `r ${fmt(e.perf.attention.r, 2)} / ${fmt(e.perf.memory?.r, 2)}` : '성능 측정 전';
+    return `<div class="ver ${e.version === cur.version ? 'cur' : ''}"><div class="vh"><b>v${e.version}</b><small class="muted">${esc(e.date)}${e.version === cur.version ? ' · 지금' : ''}</small></div>
+      <div class="stack">${segs}</div>
+      <div>가상 <b>${e.n_virtual}</b> + 실제 <b>${e.n_real}</b>명${e.real_only ? ' <small>(실제만)</small>' : ''}</div>
+      <div class="muted">${esc(e.trigger)} · ${pf}</div></div>`;
+  }).join('');
+  $('vers').onmousemove = (ev) => { const d = ev.target.closest('[data-tip]'); tip(ev, d && d.dataset.tip); };
+  $('vers').onmouseleave = (ev) => tip(ev, null);
+
+  const metrics = [['r', '상관 r (클수록 좋음)', 1, 2], ['mae', '평균 오차 (작을수록 좋음)', null, 1], ['grade_agree', '등급 일치 (클수록 좋음)', 1, 0]];
+  const measured = H.filter(e => e.perf && e.perf.attention);
+  $('perf').innerHTML = metrics.map(([m, title, fixedMax, dig]) => {
+    const vals = measured.flatMap(e => ['attention', 'memory'].map(k => e.perf[k] ? e.perf[k][m] : null)).filter(v => v !== null && v !== undefined);
+    const top = fixedMax || Math.max(1, ...vals) * 1.15;
+    const W = 300, H0 = 150, P = 26, bw = 12, gap = 2, slot = Math.max(34, (W - P) / Math.max(H.length, 1));
+    let g = `<line x1="${P}" y1="${H0 - 20}" x2="${W}" y2="${H0 - 20}" stroke="#c5ccd5"/>`;
+    H.forEach((e, i) => {
+      const x0 = P + i * slot + slot / 2 - bw - gap / 2;
+      g += `<text x="${P + i * slot + slot / 2}" y="${H0 - 6}" font-size="11" fill="#5f6b7a" text-anchor="middle">v${e.version}</text>`;
+      if (!(e.perf && e.perf.attention)) { g += `<text x="${P + i * slot + slot / 2}" y="${H0 - 28}" font-size="10" fill="#9aa5b1" text-anchor="middle">측정 전</text>`; return; }
+      ['attention', 'memory'].forEach((k, j) => {
+        const v = e.perf[k] ? e.perf[k][m] : null; if (v === null || v === undefined) return;
+        const h = Math.max(1, Math.max(0, v) / top * (H0 - 40)), x = x0 + j * (bw + gap), y = H0 - 20 - h;
+        const shown = m === 'grade_agree' ? Math.round(v * 100) + '%' : fmt(v, dig);
+        g += `<path d="M${x},${H0 - 20} V${y + 4} q0,-4 4,-4 h${bw - 8} q4,0 4,4 V${H0 - 20} Z" fill="${k === 'attention' ? 'var(--att)' : 'var(--mem)'}" data-tip="v${e.version} · ${k === 'attention' ? '주의·집중력' : '기억력'}<br>${title.split(' (')[0]} ${shown} · 실제 ${e.perf[k].n}명"/>`;
+        if (e === measured[measured.length - 1]) g += `<text x="${x + bw / 2}" y="${y - 4}" font-size="10" fill="#1f2933" text-anchor="middle">${shown}</text>`;
+      });
+    });
+    return `<div><div class="muted" style="margin-bottom:4px">${title}</div><svg viewBox="0 0 ${W} ${H0}" width="100%">${g}</svg></div>`;
+  }).join('') + (measured.length ? '' : '<div class="muted" style="grid-column:1/-1">아직 실제 데이터가 10명이 안 되어 모든 버전이 "측정 전"입니다.</div>');
+  $('perf').onmousemove = (ev) => { const d = ev.target.closest('[data-tip]'); tip(ev, d && d.dataset.tip); };
+  $('perf').onmouseleave = (ev) => tip(ev, null);
+}
+
+async function startUpdate() {
+  $('updbtn').disabled = true; $('updmsg').innerText = '학습 중… (1~2분)';
+  await j('/api/model/update', { method: 'POST' });
+  const poll = async () => {
+    const s = await j('/api/model/update');
+    if (s.running) return setTimeout(poll, 3000);
+    $('updbtn').disabled = false;
+    $('updmsg').innerText = s.result ? s.result.message : '';
+    if (s.result && s.result.made) { CARD = await j('/api/model'); drawCard(); drawScatter(); drawHistory(); loadRecords(); init_chip(); }
+  };
+  setTimeout(poll, 3000);
+}
+async function init_chip() {
+  const h = await j('/api/health'); const mi = h.model;
+  $('chip-model').innerHTML = `모델 <b>${mi.version ? 'v' + mi.version : ''}</b> · ${mixText(mi)}`;
 }
 init();
 </script>

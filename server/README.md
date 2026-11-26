@@ -17,7 +17,7 @@
 - **모델 고르기**: 규제 선형회귀와 XGBoost를 '한 명씩 빼고 확인(LOOCV)'으로 비교해 평균 오차가 작은 쪽을 자동으로 고릅니다. 데이터가 적을 때는 단순한 모델이, 많아지면 XGBoost가 뽑힐 수 있습니다.
 - **뇌 나이**: 나이 + 두 예측 점수. 학습에 쓰지 않은 사람 기준의 예측 점수(교차검증 예측)로 학습해 성능이 부풀려지지 않게 했습니다.
 - **언어모델은 점수를 계산하지 않습니다.** 숫자를 지어낼 수 있기 때문입니다. 계산은 ② 예측 AI가 하고, 언어모델은 설명만 합니다. 올라마가 꺼져 있으면 기본 문장(규칙)으로 리포트가 나옵니다.
-- **받은 기록은 저장하지 않습니다.** 올린 파일은 계산이 끝나면 사라집니다.
+- 화면에서 **올린 파일은 저장하지 않습니다.** 계산이 끝나면 사라집니다. (자동 동기화로 받은 기록은 `data/sync/` 에 저장, 저장소에는 올리지 않음)
 
 ## 우분투(26.10)에 설치
 
@@ -82,17 +82,55 @@ OLLAMA_MODEL=qwen2.5vl:7b python3 report_eval.py -n 20     # 가상 참여자 20
 - 왼쪽에서 참여자를 누르면 **그 사람을 빼고 학습한 모델의 예측**과 코그메이트 실제 점수를 나란히 보여 줍니다.
 - 앱 원시 기록 파일(드라이브 `COMMIND_원시기록` 폴더의 JSON)을 올리면 바로 예측하고 리포트를 씁니다.
 - 7개 능력: 주의력·집중력·기억력은 **AI 예측**, 지남력·시공간·집행기능·언어는 앱의 **규칙 점수(검증 전)** 로 표시됩니다.
-- 모델 카드: 학습 데이터, 고른 모델, 교차검증 정확도(r, 평균 오차, 등급 일치), 중요 지표
+- 왼쪽 위 **현장 기록**: 자동 동기화로 받은 기록과 지금 모델의 예측 (접속 비밀번호를 정했을 때만 보임)
+- 모델 카드: 학습 데이터(가상 ○명 + 실제 ○명), 고른 모델, 성능(실제 데이터로만, 실제 10명 전에는 '측정 전'), 중요 지표
 - API 문서: http://서버IP:8000/docs
 
-## 현장 데이터로 다시 학습
+## 시트 자동 동기화 (5분마다)
+
+태블릿 → 구글 시트·드라이브 → **집 PC가 5분마다 가져감** (`sync.py`). 집 PC는 인터넷에 열지 않습니다.
+
+1. `server/.env` 에 두 줄을 직접 넣습니다 (이 파일은 저장소에 올라가지 않음. 채팅·커밋에 쓰지 않기).
+   ```
+   SYNC_KEY=Apps Script 스크립트 속성 SYNC_KEY 와 같은 값 (20자 이상)
+   COMMIND_PASSWORD=시연 화면 접속 비밀번호
+   ```
+   - 열쇠가 없으면 동기화는 "열쇠 없음"만 남기고 멈춥니다.
+   - 접속 비밀번호가 없으면 실제 어르신 기록은 화면에 나오지 않습니다 (CLAUDE.md 원칙 8). 비밀번호를 넣으면 화면을 열 때 묻습니다 (아이디 칸은 아무거나).
+   - 웹앱 주소는 `../index.html` 의 `googleScriptURL` 을 씁니다. 다른 주소를 쓰려면 `.env` 에 `SYNC_URL=…`.
+2. 자동 실행 등록 (관리자 비밀번호 필요 없음): `bash install_timers.sh`
+   - `commind-sync.timer` 5분마다 `sync.py`: 시트 기록(전화번호 없음) → 새 기록ID 의 원시 기록만 받기 → 지표 → 지금 모델로 예측
+   - `commind-retrain.timer` 매일 03:17 `update_model.py`: 실제 데이터가 늘었을 때만 새 버전
+   - 상태: `systemctl --user list-timers` / 로그: `journalctl --user -u commind-sync -n 30`
+3. 받은 것은 `data/sync/` 에 쌓입니다 (`rows.json` 시트 기록, `raw/` 원시 기록, `features.json`, `predictions.json`, `status.json`).
+   원시 기록이 아직 없는 기록은 시트 칸으로 지표를 계산해 예측합니다 (화면에 '시트값' 표시).
+4. 참여번호가 T로 시작하면 화면에 **시험** 표시만 하고 학습에서는 뺍니다.
+
+## AI 모델 업데이트 (버전 기록)
+
+```bash
+python3 update_model.py            # 실제 데이터가 늘었을 때만 새 버전 (하루 한 번 자동 + 화면 '지금 다시 학습' 버튼과 같음)
+python3 update_model.py --force    # 실제가 그대로여도 새 버전 (예: data/commind-research.xlsx 를 새로 넣었을 때)
+```
+
+- **학습 데이터** = 실제(동기화) + 가상(`make_virtual_training.py` 100명 + `data/commind-research.xlsx` 시트1).
+  - 실제 한 명 = 가상 5명 무게 (`config.REAL_WEIGHT`). 실제 **50명 이상이면 가상 자동 제외** (`REAL_ONLY_AT`).
+  - 시트 엑셀은 원시 기록이 없어 시트 칸 → 지표 변환기(`commind_ai/sheet.py`)로 계산합니다. 못 만드는 지표(B05 머뭇거림, B16 기울기, C01)는 중간값.
+  - 빼는 줄: 지정 기록ID 4개(`config.EXCLUDE_RECORD_IDS`), 코그메이트 집중력 빈칸·0, 실제 데이터와 겹치는 기록ID.
+- **성능(r, 평균 오차, 등급 일치)은 실제 데이터 LOOCV 로만** 잽니다 (실제 한 명을 빼고 학습 → 그 사람 예측). 실제 10명 미만이면 "측정 전". 가상으로 잰 숫자는 어디에도 성능으로 내보내지 않습니다.
+- 버전마다 `models/versions/commind_vNNN.joblib` 로 보관하고 `models/history.json` 에 버전·날짜·가상 수·실제 수·성능을 적습니다. 지금 모델은 `models/commind.joblib` (서버가 바뀐 것을 알아서 다시 읽음).
+- 시연 화면 아래 **AI 모델 업데이트 기록**: 버전 카드(가상/실제 수 막대), 버전별 성능 막대, 지금 모델 "가상 ○명 + 실제 ○명".
+- 열쇠 없이 하는 시험: `.venv/bin/python tests/test_offline.py` (가짜 응답·가짜 엑셀, 임시 폴더만 씀)
+
+## 현장 데이터로 다시 학습 (손으로 내려받았을 때)
+
+자동 동기화를 쓰면 필요 없습니다. 시트·드라이브를 직접 내려받았을 때만:
 
 ```bash
 python3 ../analysis/extract_features.py ~/내려받은/COMMIND_원시기록 -o data/features.csv
 # 구글 시트 첫 탭을 CSV로 내려받아 data/sheet.csv 로 저장
 python3 build_training.py data/features.csv data/sheet.csv -o data/training.csv
-python3 train.py --data data/training.csv --source real --note "현장 1차"
-sudo systemctl restart commind-ai
+python3 train.py --data data/training.csv --source real --note "현장 1차"   # 새 버전으로 기록됨
 ```
 T로 시작하는 참여번호(진행자 시험), 코그메이트 집중력 0.0(검사 미완료), 같은 사람의 두 번째 검사는 자동으로 빠집니다.
 학습 데이터 파일(`data/`)과 모델(`models/`)은 저장소에 올리지 않습니다.

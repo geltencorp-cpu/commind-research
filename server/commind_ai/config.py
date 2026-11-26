@@ -48,6 +48,21 @@ RULE_ABILITIES = [
 ]
 
 
+# ---------------------------------------------------------- 모델 업데이트 규칙 (CLAUDE.md 원칙 1)
+REAL_WEIGHT = 5.0          # 학습할 때 실제 한 명 = 가상 다섯 명 무게
+REAL_ONLY_AT = 50          # 실제가 이만큼 모이면 가상 데이터는 자동으로 뺌
+MIN_REAL_FOR_PERF = 10     # 실제가 이보다 적으면 성능은 '측정 전' (가상으로 잰 숫자는 성능으로 보여 주지 않음)
+# 학습에서 빼는 기록 (사용자 지정: 잘못 저장된 기록)
+EXCLUDE_RECORD_IDS = {"mww3i23c-h9vlsg", "mww3mram-avjnde", "mww42sjy-qtg7n0", "mwwwzpcw-44z7gq"}
+
+SOURCE_NAMES = {"virtual_gen": "가상(생성)", "virtual_sheet": "가상(시트)", "real": "실제"}
+
+
+def is_test_code(code) -> bool:
+    """참여번호가 T로 시작하면 진행자 시험 기록"""
+    return str(code or "").strip().upper().startswith("T")
+
+
 def grade(score):
     """코그메이트 결과지와 같은 구간: A 20 이상, B 15~19.9, C 15 미만"""
     if score is None:

@@ -3,18 +3,26 @@
 행동 지표 + 기본정보(보정)를 넣어 코그메이트 척도(0~50)의 주의·집중력, 기억력을 예측하고,
 나이와 두 예측 점수로 뇌 나이를 예측한다.
 
+- 학습 데이터 = 실제(source=real) + 가상. 실제 한 명에 더 큰 무게(weight)를 준다.
 - 후보 모델 두 개(규제 선형회귀, XGBoost)를 '한 명씩 빼고 확인(LOOCV)'으로 비교해 오차가 작은 쪽을 고른다.
+- **성능(r, 평균 오차, 등급 일치)은 실제 데이터의 LOOCV 로만** 잰다: 실제 한 명을 빼고(가상 + 나머지 실제로) 학습한
+  모델이 그 사람을 얼마나 맞히는지. 실제가 MIN_REAL_FOR_PERF 명보다 적으면 '측정 전'이고,
+  가상으로 잰 숫자는 카드에 남기지 않는다 (모델 고르기에만 내부적으로 씀).
 - 뇌 나이는 학습에 쓰지 않은 사람 기준의 예측 점수(교차검증 예측)로 학습해 과대평가를 막는다.
 - 한 사람의 예측마다 '어떤 지표가 점수를 올리고 내렸는지'(기여도)를 함께 돌려준다.
 """
 import datetime as dt
+import os
 
 import numpy as np
 import pandas as pd
+from joblib import Parallel, delayed
 from sklearn.linear_model import Ridge
 from xgboost import XGBRegressor
 
-from .config import ADJUST, BRAIN_AGE_COL, TARGETS, feature_list, grade
+from .config import ADJUST, BRAIN_AGE_COL, MIN_REAL_FOR_PERF, TARGETS, feature_list, grade
+
+N_JOBS = int(os.environ.get("COMMIND_TRAIN_JOBS", "4"))
 
 XGB_PARAMS = dict(n_estimators=200, max_depth=2, learning_rate=0.05, subsample=0.8,
                   colsample_bytree=0.8, min_child_weight=3, random_state=7, n_jobs=1)
@@ -25,9 +33,9 @@ class _Linear:
 
     name = "규제 선형회귀"
 
-    def fit(self, X, y):
+    def fit(self, X, y, w=None):
         self.mu, self.sd = X.mean(0), X.std(0) + 1e-9
-        self.m = Ridge(alpha=1.0).fit((X - self.mu) / self.sd, y)
+        self.m = Ridge(alpha=1.0).fit((X - self.mu) / self.sd, y, sample_weight=w)
         return self
 
     def predict(self, X):
@@ -45,8 +53,8 @@ class _XGB:
 
     name = "XGBoost"
 
-    def fit(self, X, y):
-        self.m = XGBRegressor(**XGB_PARAMS).fit(X, y)
+    def fit(self, X, y, w=None):
+        self.m = XGBRegressor(**XGB_PARAMS).fit(X, y, sample_weight=w)
         return self
 
     def predict(self, X):
@@ -64,13 +72,17 @@ class _XGB:
 CANDIDATES = {"linear": _Linear, "xgboost": _XGB}
 
 
-def _loocv(cls, X, y):
-    pred = np.zeros(len(y))
-    for i in range(len(y)):
-        m = np.ones(len(y), bool)
-        m[i] = False
-        pred[i] = cls().fit(X[m], y[m]).predict(X[i:i + 1])[0]
-    return pred
+def _one_out(cls, X, y, w, i):
+    m = np.ones(len(y), bool)
+    m[i] = False
+    return cls().fit(X[m], y[m], None if w is None else w[m]).predict(X[i:i + 1])[0]
+
+
+def _loocv(cls, X, y, w=None):
+    """한 명씩 빼고 학습해 그 사람을 예측 (모든 줄)"""
+    if len(y) < 60 or N_JOBS <= 1:
+        return np.array([_one_out(cls, X, y, w, i) for i in range(len(y))])
+    return np.array(Parallel(n_jobs=N_JOBS)(delayed(_one_out)(cls, X, y, w, i) for i in range(len(y))))
 
 
 def _wkappa(a, b, cats=("C", "B", "A")):
@@ -85,7 +97,7 @@ def _wkappa(a, b, cats=("C", "B", "A")):
 
 
 def _metrics(y, p, graded=True):
-    out = {"r": float(np.corrcoef(y, p)[0, 1]), "mae": float(np.mean(np.abs(p - y))),
+    out = {"n": int(len(y)), "r": float(np.corrcoef(y, p)[0, 1]), "mae": float(np.mean(np.abs(p - y))),
            "bias": float(np.mean(p - y))}
     d = p - y
     out["loa"] = [float(d.mean() - 1.96 * d.std(ddof=1)), float(d.mean() + 1.96 * d.std(ddof=1))]
@@ -97,48 +109,77 @@ def _metrics(y, p, graded=True):
 
 
 class CommindModel:
-    def fit(self, df: pd.DataFrame, source: str, note: str = ""):
+    def fit(self, df: pd.DataFrame, source: str | None = None, note: str = ""):
+        """df: 학습 표. 'source'(real/virtual_gen/virtual_sheet), 'weight', 'uid' 칸이 있으면 씀.
+        source 인자는 옛 방식(표 전체가 한 종류) 호환용"""
+        df = df.reset_index(drop=True)
+        if "source" not in df:
+            df = df.assign(source="real" if source == "real" else "virtual_gen")
+        if "weight" not in df:
+            df = df.assign(weight=1.0)
+        ids = (df["uid"] if "uid" in df else df["participantCode"]).astype(str)
+        real = (df["source"] == "real").to_numpy()
+        w = df["weight"].astype(float).to_numpy()
+        n_real, n_all = int(real.sum()), int(len(df))
+        perf_ok = n_real >= MIN_REAL_FOR_PERF
         self.adjust = [c for c, _, _ in ADJUST]
         self.parts, self.cols, self.medians, self.ref = {}, {}, {}, {}
-        self.oof = {"id": df["participantCode"].astype(str).tolist()}
-        card = {"source": source, "note": note, "n": int(len(df)),
-                "trained_at": dt.datetime.now().isoformat(timespec="seconds"), "targets": {}}
+        self.oof = {"id": ids.tolist(), "real": real.tolist()}
+        n_vs = int((df["source"] == "virtual_sheet").sum())
+        card = {"source": "virtual" if n_real == 0 else ("real" if n_real == n_all else "mixed"),
+                "note": note, "n": n_all, "n_real": n_real, "n_virtual": n_all - n_real,
+                "n_virtual_gen": n_all - n_real - n_vs, "n_virtual_sheet": n_vs,
+                "real_weight": float(w[real][0]) if n_real else None,
+                "trained_at": dt.datetime.now().isoformat(timespec="seconds"),
+                "perf_measured": perf_ok,
+                "perf_status": (f"실제 {n_real}명 · 한 명씩 빼고 확인(LOOCV)" if perf_ok else
+                                f"측정 전 (실제 {n_real}명 · {MIN_REAL_FOR_PERF}명부터 실제 데이터로만 잽니다)"),
+                "targets": {}}
         for key, t in TARGETS.items():
             feats = [c for c, _, _ in feature_list(t["groups"])] + self.adjust
             X = df[feats].astype(float)
             self.medians[key] = X.median()
-            X = X.fillna(self.medians[key]).to_numpy()
+            X = X.fillna(self.medians[key]).fillna(0).to_numpy()
             y = df[t["col"]].astype(float).to_numpy()
-            tried = {}
-            for name, cls in CANDIDATES.items():
-                p = _loocv(cls, X, y)
-                tried[name] = {"pred": p, **_metrics(y, p)}
-            best = min(tried, key=lambda k: tried[k]["mae"])
-            self.parts[key] = CANDIDATES[best]().fit(X, y)
+            tried = {name: _loocv(cls, X, y, w) for name, cls in CANDIDATES.items()}
+            if perf_ok:   # 실제 사람을 얼마나 맞히는지로 고름
+                err = {k: float(np.mean(np.abs(p[real] - y[real]))) for k, p in tried.items()}
+                basis = "실제 데이터 LOOCV 오차"
+            else:         # 내부 비교 (가중 오차). 성능이 아니므로 카드에 숫자를 남기지 않음
+                err = {k: float(np.average(np.abs(p - y), weights=w)) for k, p in tried.items()}
+                basis = "가상 포함 내부 비교 (성능 아님)"
+            best = min(err, key=err.get)
+            self.parts[key] = CANDIDATES[best]().fit(X, y, w)
             self.cols[key] = feats
-            self.oof[key] = tried[best]["pred"]
+            self.oof[key] = tried[best]
             self.oof[t["col"]] = y
             # 지표 분포 (또래 대비 백분위 계산용)
             self.ref[key] = {c: np.sort(df[c].dropna().astype(float).to_numpy()) for c in feats}
             imp = self.parts[key].importance(X)
-            card["targets"][key] = {
-                "name": t["name"], "chosen": best, "chosen_name": CANDIDATES[best].name,
-                "compare": {k: {m: v[m] for m in ("r", "mae", "grade_agree", "kappa")} for k, v in tried.items()},
-                "loocv": {m: v for m, v in tried[best].items() if m != "pred"},
-                "importance": sorted([[c, float(v)] for c, v in zip(feats, imp)], key=lambda x: -x[1]),
-            }
+            tc = {"name": t["name"], "chosen": best, "chosen_name": CANDIDATES[best].name, "chosen_by": basis,
+                  "perf": _metrics(y[real], tried[best][real]) if perf_ok else None,
+                  "importance": sorted([[c, float(v)] for c, v in zip(feats, imp)], key=lambda x: -x[1])}
+            if perf_ok:
+                tc["compare"] = {k: _metrics(y[real], p[real]) for k, p in tried.items()}
+            card["targets"][key] = tc
         # 뇌 나이: 나이 + 교차검증 예측 점수 두 개 (학습에 쓰지 않은 사람 기준의 점수로 학습)
-        if BRAIN_AGE_COL in df and df[BRAIN_AGE_COL].notna().all():
-            A = np.column_stack([df["pf_age"].astype(float), self.oof["attention"], self.oof["memory"]])
-            yb = df[BRAIN_AGE_COL].astype(float).to_numpy()
-            pb = _loocv(_Linear, A, yb)
-            p0 = _loocv(_Linear, A[:, :1], yb)
-            self.brain = _Linear().fit(A, yb)
-            self.oof["brain_age"] = pb
-            self.oof[BRAIN_AGE_COL] = yb
-            card["targets"]["brain_age"] = {"name": "뇌 나이", "chosen": "linear", "chosen_name": "선형회귀 (나이 + 두 점수)",
-                                            "loocv": _metrics(yb, pb, graded=False),
-                                            "age_only_mae": float(np.mean(np.abs(p0 - yb)))}
+        has = (df[BRAIN_AGE_COL].notna() & df["pf_age"].notna()).to_numpy() if BRAIN_AGE_COL in df else np.zeros(n_all, bool)
+        if has.sum() >= 5:
+            A = np.column_stack([df["pf_age"].astype(float), self.oof["attention"], self.oof["memory"]])[has]
+            yb = df[BRAIN_AGE_COL].astype(float).to_numpy()[has]
+            wb, rb = w[has], real[has]
+            pb = _loocv(_Linear, A, yb, wb)
+            self.brain = _Linear().fit(A, yb, wb)
+            full_p, full_y = np.full(n_all, np.nan), np.full(n_all, np.nan)
+            full_p[has], full_y[has] = pb, yb
+            self.oof["brain_age"], self.oof[BRAIN_AGE_COL] = full_p, full_y
+            ok_b = int(rb.sum()) >= MIN_REAL_FOR_PERF
+            tb = {"name": "뇌 나이", "chosen": "linear", "chosen_name": "선형회귀 (나이 + 두 점수)",
+                  "perf": _metrics(yb[rb], pb[rb], graded=False) if ok_b else None}
+            if ok_b:
+                p0 = _loocv(_Linear, A[:, :1], yb, wb)
+                tb["age_only_mae"] = float(np.mean(np.abs(p0[rb] - yb[rb])))
+            card["targets"]["brain_age"] = tb
         else:
             self.brain = None
         self.card = card
@@ -159,7 +200,7 @@ class CommindModel:
             cols = self.cols[key]
             raw = {c: feats.get(c) for c in cols}
             missing = [c for c, v in raw.items() if v is None or v == "" or (isinstance(v, float) and np.isnan(v))]
-            x = pd.Series({c: (np.nan if c in missing else float(raw[c])) for c in cols}).fillna(self.medians[key])
+            x = pd.Series({c: (np.nan if c in missing else float(raw[c])) for c in cols}).fillna(self.medians[key]).fillna(0)
             X = x.to_numpy()[None, :]
             score = float(np.clip(self.parts[key].predict(X)[0], 0, 50))
             con = self.parts[key].contribs(X)[0]
@@ -192,6 +233,6 @@ class CommindModel:
         res = {}
         for key, t in TARGETS.items():
             res[key] = {"pred": round(float(self.oof[key][i]), 1), "actual": float(self.oof[t["col"]][i])}
-        if "brain_age" in self.oof:
+        if "brain_age" in self.oof and not np.isnan(self.oof["brain_age"][i]):
             res["brain_age"] = {"pred": round(float(self.oof["brain_age"][i]), 1), "actual": float(self.oof[BRAIN_AGE_COL][i])}
         return res

@@ -1,38 +1,43 @@
 #!/usr/bin/env python3
-"""모델 학습 → models/commind.joblib
+"""CSV 표 하나로 직접 학습 → 새 버전으로 보관 (models/versions/, models/history.json)
 
-    python3 train.py --data data/virtual_training.csv --source virtual     # 시연용 (가상)
-    python3 train.py --data data/training.csv --source real                # 현장 데이터
+    python3 train.py --data data/virtual_training.csv --source virtual     # 가상 표만
+    python3 train.py --data data/training.csv --source real                # 현장 표만 (build_training.py 결과)
 
-source 가 virtual 이면 화면과 리포트에 '가상 데이터로 학습된 시연용 모델'이라고 표시됩니다.
+보통은 update_model.py 를 씁니다 (실제 + 가상을 알아서 모으고 실제가 늘었을 때만 새 버전).
+성능(r, 평균 오차, 등급 일치)은 실제 데이터로만 재며, 실제가 10명보다 적으면 '측정 전'입니다.
 """
 import argparse
-import json
 
-import joblib
+import numpy as np
 import pandas as pd
 
+from commind_ai.config import REAL_WEIGHT
 from commind_ai.model import CommindModel
+from commind_ai.versions import save_version
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--data", required=True)
 ap.add_argument("--source", choices=["virtual", "real"], required=True)
 ap.add_argument("--note", default="")
-ap.add_argument("-o", "--out", default="models/commind.joblib")
 a = ap.parse_args()
 
 df = pd.read_csv(a.data, dtype={"participantCode": str})
-m = CommindModel().fit(df, a.source, a.note)
-joblib.dump({"model": m, "table": df}, a.out)
+df["source"] = "real" if a.source == "real" else "virtual_gen"
+df["uid"] = df["participantCode"].astype(str)
+df["weight"] = np.where(df["source"] == "real", REAL_WEIGHT, 1.0)
+m = CommindModel().fit(df, note=a.note)
+e = save_version(m, df, trigger="train.py", note=a.note)
 
 c = m.card
-print(f"학습 완료: {a.out}  ({'가상' if a.source == 'virtual' else '현장'} 데이터 {c['n']}명)")
+print(f"학습 완료: 새 버전 v{e['version']} (가상 {c['n_virtual']}명 + 실제 {c['n_real']}명)")
+print(f"성능: {c['perf_status']}")
 for k, t in c["targets"].items():
-    l = t["loocv"]
-    extra = f"  등급 일치 {l['grade_agree']:.0%}  가중카파 {l['kappa']:.2f}" if "grade_agree" in l else ""
-    print(f"- {t['name']}: {t['chosen_name']} 선택 | 교차검증 r {l['r']:.2f}  평균 오차 {l['mae']:.1f}{extra}")
-    if "compare" in t:
-        print("    비교: " + ", ".join(f"{n} 오차 {v['mae']:.2f}" for n, v in t["compare"].items()))
+    l = t.get("perf")
+    if l:
+        extra = f"  등급 일치 {l['grade_agree']:.0%}" if "grade_agree" in l else ""
+        print(f"- {t['name']}: {t['chosen_name']} | r {l['r']:.2f}  평균 오차 {l['mae']:.1f}{extra}")
+    else:
+        print(f"- {t['name']}: {t['chosen_name']} | 측정 전")
     if "importance" in t:
         print("    중요 지표: " + ", ".join(c for c, _ in t["importance"][:4]))
-json.dump(c, open(a.out.replace(".joblib", "_card.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
