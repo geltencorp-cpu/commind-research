@@ -1,18 +1,20 @@
 """학습 데이터 만들기: 실제(source=real) + 가상(생성 virtual_gen, 시트 virtual_sheet).
 
-- 실제: 동기화로 받은 시트 기록 + 원시 기록 지표 (원시 기록이 아직 없으면 시트 칸으로 계산)
+- 실제: 동기화로 받은 시트 기록 + 원시 기록 지표
+  먼저 '실제로 인정하는 줄'만 남김 (verify_real): 드라이브 원시 기록이 있고, 기록ID 시각이 저장 시각과 0~60분 안에서 맞는 줄
   빼는 것: 참여번호 없음·T로 시작(진행자 시험), 코그메이트 없음·집중력 0(검사 미완료), 지정 기록ID, 같은 사람 재검사
 - 가상(생성): make_virtual_training.py (모의 연구 – 가상 데이터)
 - 가상(시트): server/data/commind-research.xlsx (시트1) 이 있으면. 원시 기록이 없어 시트 칸 → 지표 변환기로 계산
   빼는 것: 지정 기록ID, 코그메이트 집중력이 비었거나 0, 코그메이트 기억력 없음, 실제 데이터에 이미 있는 기록ID
-- 실제 한 명 무게 = REAL_WEIGHT, 실제가 REAL_ONLY_AT 명 이상이면 가상은 모두 뺌
+- 실제 한 명 무게 = REAL_WEIGHT. 실제가 늘어도 가상은 자동으로 빼지 않음 (CLAUDE.md 원칙 1)
 """
+import datetime as dt
 import json
 
 import numpy as np
 import pandas as pd
 
-from .config import (ADJUST, BRAIN_AGE_COL, EXCLUDE_RECORD_IDS, REAL_ONLY_AT, REAL_WEIGHT, RULE_ABILITIES,
+from .config import (ADJUST, BRAIN_AGE_COL, EXCLUDE_RECORD_IDS, REAL_WEIGHT, RECORD_TIME_WINDOW_MIN, RULE_ABILITIES,
                      TARGETS, feature_list, is_test_code)
 from . import paths, sheet
 
@@ -32,6 +34,62 @@ def _read_json(p, default):
         return json.loads(p.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         return default
+
+
+def record_id_time(rid) -> dt.datetime | None:
+    """기록ID 앞부분(앱이 검사 시작 때 만든 Date.now() 36진수) → UTC 시각. 읽을 수 없으면 None"""
+    head = str(rid or "").split("-")[0].strip().lower()
+    if not 6 <= len(head) <= 10 or any(c not in "0123456789abcdefghijklmnopqrstuvwxyz" for c in head):
+        return None
+    ms = int(head, 36)
+    if not 1_600_000_000_000 <= ms <= 4_100_000_000_000:   # 2020~2099년 밖이면 시각이 아님
+        return None
+    return dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc)
+
+
+def _parse_time(v) -> dt.datetime | None:
+    """시트 ISO시각 → UTC 시각 (시간대 표시가 없으면 UTC로 봄, 앱은 toISOString 으로 UTC를 씀)"""
+    s = str(v or "").strip()
+    if not s or s.lower() == "nan":
+        return None
+    try:
+        t = dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t.replace(tzinfo=dt.timezone.utc) if t.tzinfo is None else t.astimezone(dt.timezone.utc)
+
+
+def verify_real(d: pd.DataFrame, log: list, raw_ids: set, time_col: str = "isoTime") -> pd.DataFrame:
+    """실제 데이터로 인정하는 줄만 남김 (CLAUDE.md 원칙 1). 뺀 줄 수와 이유를 log 에 남김.
+    - 드라이브 원시 기록(JSON)이 없는 줄 → 뺌 (raw_ids = 원시 기록이 있는 기록ID)
+    - 기록ID 시각(검사 시작)이 time_col(시트 저장 시각)보다 0~60분 앞서지 않는 줄 → 뺌
+      (시각을 읽을 수 없는 기록ID·저장 시각도 맞지 않는 것으로 봄)"""
+    lo, hi = RECORD_TIME_WINDOW_MIN
+    reasons, examples = [], {}
+    for _, r in d.iterrows():
+        rid = str(r.get("recordId") or "")
+        why = []
+        if rid not in raw_ids:
+            why.append("원시 기록 없음")
+        t_id, t_save = record_id_time(rid), _parse_time(r.get(time_col))
+        if t_id is None:
+            why.append("기록ID 시각을 읽을 수 없음")
+        elif t_save is None:
+            why.append("검사 시각 없음")
+        else:
+            gap = (t_save - t_id).total_seconds() / 60
+            if not lo <= gap <= hi:
+                why.append(f"기록ID 시각과 검사 시각이 {lo}~{hi}분 밖")
+        reasons.append(why)
+        for w in why:
+            examples.setdefault(w, []).append(rid or "(빈칸)")
+    keep = np.array([not w for w in reasons], bool)
+    n_out = int((~keep).sum())
+    log.append(f"실제 인정 검사: {len(d)}줄 중 {int(keep.sum())}줄 인정, {n_out}줄 학습에서 뺌")
+    for w, ids in examples.items():
+        ex = ", ".join(ids[:3]) + (" 외" if len(ids) > 3 else "")
+        log.append(f"  - {w}: {len(ids)}줄 ({ex})")
+    return d[keep]
 
 
 def clean_real(d: pd.DataFrame, log: list) -> pd.DataFrame:
@@ -67,15 +125,12 @@ def real(log: list) -> pd.DataFrame:
     if not rows:
         log.append("실제: 동기화된 기록 없음")
         return pd.DataFrame()
-    out, from_sheet = [], 0
+    out = []
     for r in rows:
         rid = str(r.get("recordId") or "")
         if not rid:
             continue
-        f = feats.get(rid)
-        if f is None:
-            f = sheet.features_from_sheet(r)
-            from_sheet += 1
+        f = feats.get(rid) or {}   # 원시 기록이 없으면 verify_real 에서 빠짐
         rec = {c: f.get(c) for c in model_columns() if c not in CG}
         # 기본정보·규칙 점수는 시트 값이 있으면 시트 값 (진행자가 고친 값이 반영되게)
         for c in [c for c, _, _ in ADJUST] + [c for c, _ in RULE_ABILITIES]:
@@ -90,7 +145,8 @@ def real(log: list) -> pd.DataFrame:
         log.append("실제: 기록ID 있는 줄 없음")
         return pd.DataFrame()
     d = pd.DataFrame(out)
-    log.append(f"실제: 시트 기록 {len(d)}줄 (원시 기록 없이 시트 칸으로 계산 {from_sheet})")
+    log.append(f"실제: 시트 기록 {len(d)}줄")
+    d = verify_real(d, log, raw_ids={str(k) for k in feats})
     d = clean_real(d, log)
     d["source"] = "real"
     d["uid"] = d["participantCode"]
@@ -156,14 +212,11 @@ def build():
     real_ids = set(r["recordId"]) if len(r) else set()
     parts = [r] if len(r) else []
     n_real = len(r)
-    vg, vs = pd.DataFrame(), pd.DataFrame()
-    real_only = n_real >= REAL_ONLY_AT
-    if real_only:
-        log.append(f"실제 {n_real}명 ≥ {REAL_ONLY_AT}명 → 가상 데이터 자동 제외")
-    else:
-        vg = virtual_gen(log)
-        vs = virtual_sheet(log, real_ids)
-        parts += [x for x in (vg, vs) if len(x)]
+    # 실제 + 가상을 함께 학습 (실제가 늘어도 가상을 자동으로 빼지 않음, 원칙 1)
+    vg = virtual_gen(log)
+    vs = virtual_sheet(log, real_ids)
+    parts += [x for x in (vg, vs) if len(x)]
+    real_only = n_real > 0 and not (len(vg) or len(vs))
     cols = ["uid", "participantCode", "recordId", "source"] + model_columns()
     df = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=cols)
     for c in cols:

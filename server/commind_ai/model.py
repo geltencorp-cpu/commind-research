@@ -7,7 +7,8 @@
 - 후보 모델 두 개(규제 선형회귀, XGBoost)를 '한 명씩 빼고 확인(LOOCV)'으로 비교해 오차가 작은 쪽을 고른다.
 - **성능(r, 평균 오차, 등급 일치)은 실제 데이터의 LOOCV 로만** 잰다: 실제 한 명을 빼고(가상 + 나머지 실제로) 학습한
   모델이 그 사람을 얼마나 맞히는지. 실제가 MIN_REAL_FOR_PERF 명보다 적으면 '측정 전'이고,
-  가상으로 잰 숫자는 카드에 남기지 않는다 (모델 고르기에만 내부적으로 씀).
+  가상으로 잰 숫자는 성능(perf)으로 남기지 않는다. 단, 실제가 0명인 '모의 연구'(가상만 학습)일 때는
+  가상 LOOCV 값을 'mock' 칸에 "모의 연구 – 가상 데이터" 표시와 함께 따로 남긴다 (보고서의 모의 연구용, 실제 성능 아님).
 - 뇌 나이는 학습에 쓰지 않은 사람 기준의 예측 점수(교차검증 예측)로 학습해 과대평가를 막는다.
 - 한 사람의 예측마다 '어떤 지표가 점수를 올리고 내렸는지'(기여도)를 함께 돌려준다.
 """
@@ -22,6 +23,7 @@ from xgboost import XGBRegressor
 
 from .config import ADJUST, BRAIN_AGE_COL, MIN_REAL_FOR_PERF, TARGETS, feature_list, grade
 
+MOCK_LABEL = "모의 연구 – 가상 데이터"
 N_JOBS = int(os.environ.get("COMMIND_TRAIN_JOBS", "4"))
 
 XGB_PARAMS = dict(n_estimators=200, max_depth=2, learning_rate=0.05, subsample=0.8,
@@ -169,6 +171,8 @@ class CommindModel:
                   "importance": sorted([[c, float(v)] for c, v in zip(feats, imp)], key=lambda x: -x[1])}
             if perf_ok:
                 tc["compare"] = {k: _metrics(y[real], p[real]) for k, p in tried.items()}
+            elif n_real == 0:
+                tc["mock"] = {"label": MOCK_LABEL, "compare": {k: _metrics(y, p) for k, p in tried.items()}}
             card["targets"][key] = tc
         # 뇌 나이: 나이 + 교차검증 예측 점수 두 개 (학습에 쓰지 않은 사람 기준의 점수로 학습)
         has = (df[BRAIN_AGE_COL].notna() & df["pf_age"].notna()).to_numpy() if BRAIN_AGE_COL in df else np.zeros(n_all, bool)
@@ -187,6 +191,10 @@ class CommindModel:
             if ok_b:
                 p0 = _loocv(_Linear, A[:, :1], yb, wb)
                 tb["age_only_mae"] = float(np.mean(np.abs(p0[rb] - yb[rb])))
+            elif n_real == 0:
+                p0 = _loocv(_Linear, A[:, :1], yb, wb)
+                tb["mock"] = {"label": MOCK_LABEL, "perf": _metrics(yb, pb, graded=False),
+                              "age_only_mae": float(np.mean(np.abs(p0 - yb)))}
             card["targets"]["brain_age"] = tb
         else:
             self.brain = None

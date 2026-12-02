@@ -40,5 +40,22 @@ for k, t in c["targets"].items():
         print(f"- {t['name']}: {t['chosen_name']} | r {l['r']:.2f}  평균 오차 {l['mae']:.1f}{extra}")
     else:
         print(f"- {t['name']}: {t['chosen_name']} | 측정 전")
+    mk = t.get("mock")
+    if mk:
+        print(f"    [{mk['label']}] 가상 {c['n_virtual']}명 LOOCV (실제 성능 아님)")
+        rows = mk["compare"].items() if "compare" in mk else [(t["chosen_name"], mk["perf"])]
+        for name, l in rows:
+            nm = {"linear": "규제 선형회귀", "xgboost": "XGBoost"}.get(name, name)
+            mark = " ← 고른 모델" if name == t["chosen"] else ""
+            extra = (f"  등급 일치 {l['grade_agree']:.0%}  κ {l['kappa']:.2f}" if "grade_agree" in l else "")
+            if l.get("sens_c") is not None and l.get("spec_c") is not None:
+                extra += f"  C 기준 민감도 {l['sens_c']:.0%} · 특이도 {l['spec_c']:.0%}"
+            elif "c_counts" in l:
+                extra += "  C 기준 민감도·특이도 계산 불가 (C 또는 비C 0명)"
+            print(f"      {nm}: r {l['r']:.2f}  평균 오차 {l['mae']:.1f}{extra}{mark}")
+        if "age_only_mae" in mk:
+            print(f"      (비교) 나이만 쓴 뇌 나이 평균 오차 {mk['age_only_mae']:.1f}")
+        if "compare" in mk:
+            print("      LSTM: 아직 구현 전 (CLAUDE.md 원칙 5 '구현 예정')")
     if "importance" in t:
         print("    중요 지표: " + ", ".join(c for c, _ in t["importance"][:4]))

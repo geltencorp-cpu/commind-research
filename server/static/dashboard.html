@@ -174,7 +174,7 @@ function show(kind, d) {
   if (kind === 'virtual') {
     b.className = 'banner demo';
     b.innerHTML = d.n ? `<b>모의 연구 – 가상 데이터</b> · 실제 사람이 아닌 가상 참여자 ${d.n}명입니다. 아래 숫자는 모델 <b>성능이 아니라</b>, 실제 데이터가 들어왔을 때 이 화면이 어떻게 보일지 보여 주는 시연입니다. 성능은 '실제 참여자' 탭에서 실제 데이터로만 잽니다.`
-      : '지금 모델은 실제 데이터만으로 학습해서(실제 50명 이상) 가상 시연이 없습니다. \'실제 참여자\' 탭을 보세요.';
+      : '지금 모델에는 가상 데이터가 없어 가상 시연이 없습니다. \'실제 참여자\' 탭을 보세요.';
     $('body').hidden = !d.n;
   } else if (d.locked) {
     b.className = 'banner wait'; b.textContent = d.message + ` (지금 실제 ${d.n}명)`; $('body').hidden = true; return;

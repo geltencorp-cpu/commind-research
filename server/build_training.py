@@ -9,7 +9,11 @@
 4) 학습
        python3 train.py --data data/training.csv --source real
 
-빼는 기준: 참여번호가 없거나 T로 시작(진행자 시험), 코그메이트 점수가 없거나 집중력 0.0(검사 미완료),
+빼는 기준 (CLAUDE.md 원칙 1, 3):
+- 실제로 인정하지 않는 줄: 드라이브 원시 기록(JSON)이 없는 줄(= 1)의 지표 표에 없는 기록ID),
+  기록ID 앞부분(36진수 시각 = 검사 시작)이 시트 'ISO시각'(저장 시각)보다 0~60분 앞서지 않는 줄.
+  시트에 손으로 넣은 줄이 학습에 들어가지 않게 합니다. 뺀 줄 수와 이유를 화면에 보여 줍니다.
+- 참여번호가 없거나 T로 시작(진행자 시험), 코그메이트 점수가 없거나 집중력 0.0(검사 미완료),
 지정 기록ID(config.EXCLUDE_RECORD_IDS). 같은 사람이 여러 번 했으면 첫 검사만 씁니다(연습 효과를 피하려고).
 자동 동기화를 쓰면 이 단계 없이 update_model.py 가 알아서 합니다. 손으로 내려받았을 때만 씁니다.
 """
@@ -20,7 +24,7 @@ from pathlib import Path
 import pandas as pd
 
 from commind_ai.config import ADJUST, BRAIN_AGE_COL, RULE_ABILITIES, TARGETS, feature_list
-from commind_ai.dataset import clean_real
+from commind_ai.dataset import clean_real, verify_real
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,10 +44,14 @@ def main():
 
     f = pd.read_csv(a.features, dtype={"연구참여번호": str, "기록ID": str})
     s = pd.read_csv(a.sheet, dtype=str).rename(columns=sheet_headers())
-    keep = ["recordId", "participantCode", "cg_attention", "cg_memory", "cg_brainAge", "cg_order"] + [c for c, _ in RULE_ABILITIES]
+    keep = ["recordId", "participantCode", "isoTime", "cg_attention", "cg_memory", "cg_brainAge", "cg_order"] + [c for c, _ in RULE_ABILITIES]
     s = s[[c for c in keep if c in s]]
+    if "recordId" not in s or "isoTime" not in s:
+        raise SystemExit("시트 CSV에 '기록ID' 또는 'ISO시각' 칸이 없습니다. 첫 번째 탭 전체를 CSV로 내려받았는지 확인해 주세요.")
+    log = [f"지표(원시 기록) {len(f)}줄, 시트 {len(s)}줄"]
+    s = verify_real(s, log, raw_ids=set(f["기록ID"].dropna().astype(str)))   # 실제로 인정하는 줄만
     d = f.merge(s, left_on="기록ID", right_on="recordId", how="inner")
-    log = [f"지표 {len(f)}줄, 시트 {len(s)}줄 → 기록ID로 이어진 줄 {len(d)}"]
+    log.append(f"기록ID로 이어진 줄 {len(d)}")
 
     d["participantCode"] = d["participantCode"].fillna(d.get("연구참여번호"))
     d = clean_real(d, log)   # T·코그메이트 미완료·지정 기록ID·재검사 제외 (동기화 학습과 같은 기준)

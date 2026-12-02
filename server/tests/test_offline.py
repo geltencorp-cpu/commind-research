@@ -43,11 +43,27 @@ def check(cond, msg):
 
 # ---------------------------------------------------------- 가짜 원시 기록 / 시트 기록
 rng = np.random.default_rng(7)
+import datetime as _dt
+T0 = _dt.datetime(2026, 11, 26, 1, 0, tzinfo=_dt.timezone.utc)
+
+
+def b36(n):
+    d = "0123456789abcdefghijklmnopqrstuvwxyz"
+    out = ""
+    while n:
+        n, k = divmod(n, 36)
+        out = d[k] + out
+    return out or "0"
+
+
+def iso(t):
+    return t.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def fake_person(i, code, cg=True):
     z = rng.normal()
-    rid = f"fake{i:04d}-{code.lower()}x"
+    start = T0 + _dt.timedelta(minutes=30 * i)
+    rid = f"{b36(int(start.timestamp() * 1000))}-{code.lower()}x"   # 앱과 같은 형식: 검사 시작 시각(36진수)-임의
     rts = [max(300, 800 - 80 * z + rng.normal(0, 90)) for _ in range(6)]
     rts2 = [r * (1.05 - 0.03 * z) for r in rts]
     ev = [[0, "slide", "q14", None]]
@@ -84,11 +100,11 @@ def fake_person(i, code, cg=True):
     summary = {"participantCode": code, "pf_age": age, "pf_eduYears": 9, "pf_digital": 1, "pf_tremor": 0,
                "phone": "010-0000-0000", "cog_orientation": 80, "cog_visuospatial": 70, "cog_executive": 80, "cog_language": 75,
                "logVersion": 5}
-    raw = {"recordId": rid, "startedAt": f"2026-11-26T10:{i % 60:02d}:00", "durationMs": t + 2000, "version": 5,
+    raw = {"recordId": rid, "startedAt": iso(start), "durationMs": t + 2000, "version": 5,
            "device": {"maxTouch": 5, "vw": 1280, "vh": 800}, "touchCols": ["t", "id", "kind", "type", "x", "y", "w", "h"], "touch": [],
            "motionCols": ["t", "ax", "ay", "az"], "motion": [], "events": ev, "extra": {"summary": summary}}
     go = [r for r in rts]
-    row = {"recordId": rid, "participantCode": code, "isoTime": raw["startedAt"], "phone": "010-0000-0000",
+    row = {"recordId": rid, "participantCode": code, "isoTime": iso(start + _dt.timedelta(minutes=12)), "phone": "010-0000-0000",
            "pf_age": age, "pf_eduYears": 9, "pf_digital": 1, "pf_tremor": 0,
            "sig_goRtMean": round(np.mean(go)), "sig_goRtSd": round(np.std(go, ddof=1)), "sig_goN": len(go), "sig_omission": 0,
            "sig_rtDrift": round(np.mean(rts2) / np.mean(rts), 3), "cd_n": 4, "cd_hits": sum(picks),
@@ -294,15 +310,48 @@ for _ in range(120):
     time.sleep(1)
 check(s["result"] and s["result"]["made"] is False and "늘지 않아" in s["result"]["message"], "화면 버튼: 실제가 그대로면 새 버전 안 만듦")
 
-print("8) 실제 50명 이상 → 가상 자동 제외")
+print("8) 실제 50명 이상이어도 가상은 함께 학습 (원칙 1)")
 make_people(52)
 code, out = run("sync.py")
 code, out = run("update_model.py", "--trigger", "시험")
 print("   " + out.strip().replace("\n", "\n   "))
 h = json.loads((TMP / "models" / "history.json").read_text())
-check(h[-1]["n_real"] == 52 and h[-1]["n_virtual"] == 0 and h[-1]["real_only"], "실제 52명 → 가상 0명")
+check(h[-1]["n_real"] == 52 and h[-1]["n_virtual"] > 0 and not h[-1]["real_only"], "실제 52명 + 가상 함께 (자동 제외 안 함)")
 time.sleep(1.1)
 check(c.get("/api/health").json()["model"]["version"] == 3, "서버가 새 모델 파일을 알아서 다시 읽음")
+
+print("9) build_training.py: 실제로 인정하지 않는 줄은 빼고 이유를 보여 줌")
+import csv
+raw_dir = TMP / "raw9"
+raw_dir.mkdir()
+make_people(12)
+items = list(PEOPLE.items())
+for rid, (_, raw) in items[:-1]:                     # 마지막 사람은 원시 기록 없음 (시트에 손으로 넣은 줄처럼)
+    (raw_dir / f"{rid}.json").write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+rows9 = [dict(r) for _, (r, _) in items]
+rows9[1]["isoTime"] = iso(T0 + _dt.timedelta(days=3))          # 기록ID 시각과 3일 차이
+rows9[2]["isoTime"] = iso(T0 - _dt.timedelta(days=1))          # 저장이 시작보다 앞섬
+hand = dict(rows9[3], recordId="manual-row-01", participantCode="201")   # 기록ID가 시각이 아님 + 원시 기록 없음
+rows9.append(hand)
+sheet_csv = TMP / "sheet9.csv"
+with sheet_csv.open("w", newline="", encoding="utf-8") as fh:
+    keys = list(dict.fromkeys(k for r in rows9 for k in r))
+    w = csv.DictWriter(fh, keys)
+    w.writeheader()
+    w.writerows(rows9)
+feat_csv, out_csv = TMP / "feat9.csv", TMP / "train9.csv"
+code, out = run(str(SERVER.parent / "analysis" / "extract_features.py"), str(raw_dir), "-o", str(feat_csv))
+check(code == 0, "원시 기록 → 지표 표")
+code, out = run("build_training.py", str(feat_csv), str(sheet_csv), "-o", str(out_csv))
+print("   " + out.strip().replace("\n", "\n   "))
+check(code == 0 and "4줄 학습에서 뺌" in out, "실제 인정 검사: 4줄 뺌")
+check("원시 기록 없음: 2줄" in out and "0~60분 밖: 2줄" in out and "기록ID 시각을 읽을 수 없음: 1줄" in out, "뺀 이유와 줄 수 표시")
+import pandas as _pd
+t9 = _pd.read_csv(out_csv, dtype=str)
+bad = {rows9[i]["recordId"] for i in (1, 2)} | {items[-1][0], "manual-row-01"}
+check(not (set(t9["기록ID"]) & bad), "뺀 기록ID가 학습 표에 없음")
+from commind_ai.dataset import record_id_time
+check(record_id_time("mww3i23c-h9vlsg").year == 2026 and record_id_time("manual-row-01") is None, "기록ID 시각 읽기")
 
 srv.shutdown()
 shutil.rmtree(TMP)

@@ -4,7 +4,7 @@
     python3 update_model.py                  # 실제 데이터가 늘었을 때만 새 버전 (하루 한 번 자동 실행이 이것)
     python3 update_model.py --force          # 실제가 그대로여도 새 버전 (예: 시트 엑셀을 새로 넣었을 때)
 
-학습 데이터 = 실제(동기화) + 가상(생성 + data/commind-research.xlsx). 실제 50명 이상이면 가상 자동 제외.
+학습 데이터 = 실제(동기화) + 가상(생성 + data/commind-research.xlsx). 실제가 늘어도 가상은 자동으로 빼지 않음 (원칙 1).
 결과는 models/history.json 과 models/versions/ 에 쌓이고, 서버는 새 모델을 알아서 다시 읽습니다.
 """
 import argparse
