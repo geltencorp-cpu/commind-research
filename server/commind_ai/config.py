@@ -58,6 +58,12 @@ MIN_REAL_FOR_PERF = 10     # 실제가 이보다 적으면 성능은 '측정 전
 # 학습에서 빼는 기록 (사용자 지정: 잘못 저장된 기록)
 EXCLUDE_RECORD_IDS = {"mww3i23c-h9vlsg", "mww3mram-avjnde", "mww42sjy-qtg7n0", "mwwwzpcw-44z7gq"}
 
+# 가상 50 을 만들 때 쓴 시험 기록의 사람 (외부 검증에서 뺌: '학습에 쓰지 않은 다른 사람'만 검증)
+PILOT_CODES = {"P007"}
+# 보고서 흐름 ③→④ (CLAUDE.md 원칙 1): 외부 검증(validate_external.py)을 마친 실제 기록만 재학습에 넣음.
+# v3 이후 자동 업데이트(⑤)로 넘어갈 때 server/.env 에 COMMIND_REQUIRE_VALIDATION=0 을 넣으면 끔
+REQUIRE_EXTERNAL_VALIDATION_DEFAULT = True
+
 SOURCE_NAMES = {"virtual_gen": "가상(생성)", "virtual_sheet": "가상(시트)", "real": "실제"}
 
 

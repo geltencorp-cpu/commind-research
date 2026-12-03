@@ -24,6 +24,7 @@ os.environ.update(COMMIND_DATA_DIR=str(TMP / "data"), COMMIND_MODELS_DIR=str(TMP
                   COMMIND_ENV_FILE=str(TMP / "fake.env"), COMMIND_MODEL=str(TMP / "models" / "commind.joblib"))
 for k in ("SYNC_KEY", "SYNC_URL", "COMMIND_PASSWORD"):
     os.environ.pop(k, None)
+os.environ["COMMIND_REQUIRE_VALIDATION"] = "0"   # 1~9 는 검증 게이트 없이, 10) 에서 켜고 시험
 (TMP / "data").mkdir()
 (TMP / "models").mkdir()
 sys.path.insert(0, str(SERVER))
@@ -118,10 +119,10 @@ def fake_person(i, code, cg=True):
 PEOPLE = {}
 
 
-def make_people(n_real):
+def make_people(n_real, prefix=""):
     PEOPLE.clear()
     for i in range(n_real):
-        rid, row, raw = fake_person(i, f"{i + 1:03d}")
+        rid, row, raw = fake_person(i, f"{prefix}{i + 1:03d}")
         PEOPLE[rid] = (row, raw)
     for i, (code, cg) in enumerate([("T01", True), ("099", False)], start=n_real):   # 시험 기록, 코그메이트 미입력
         rid, row, raw = fake_person(i, code, cg)
@@ -352,6 +353,40 @@ bad = {rows9[i]["recordId"] for i in (1, 2)} | {items[-1][0], "manual-row-01"}
 check(not (set(t9["기록ID"]) & bad), "뺀 기록ID가 학습 표에 없음")
 from commind_ai.dataset import record_id_time
 check(record_id_time("mww3i23c-h9vlsg").year == 2026 and record_id_time("manual-row-01") is None, "기록ID 시각 읽기")
+
+print("10) 외부 검증: v(가상만)로 P 번호 실제 기록을 재학습 없이 예측 → 검증한 기록만 재학습 (원칙 1 ③→④)")
+os.environ["COMMIND_REQUIRE_VALIDATION"] = "1"
+import pandas as _pd
+vp = TMP / "data" / "virtual_profiles_모의연구_가상50.csv"
+_pd.read_csv(TMP / "data" / "virtual_training.csv").head(50).to_csv(vp, index=False)   # 가짜 '가상 50'
+make_people(12, prefix="P")      # P001~P012 (P007 은 시험 기록 사람 → 검증에서 빠져야 함), T01, 099(코그메이트 없음)
+code, out = run("sync.py")
+check(code == 0, "P 번호 가짜 기록 동기화")
+code, out = run("train.py", "--data", str(vp), "--source", "virtual", "--note", "시험: 가상 50")
+check(code == 0 and "가상 50명 + 실제 0명" in out, "가상만 학습한 버전 만듦")
+vv = json.loads((TMP / "models" / "history.json").read_text())[-1]["version"]
+code, out = run("update_model.py", "--trigger", "시험")
+check("외부 검증을 안 한 실제 기록 12줄" in out and "만들지 않았어요" in out, "검증 전 재학습: 경고하고 실제 기록을 넣지 않음 (P007 포함 12줄)")
+code, out = run("validate_external.py", "--version", str(vv), "--dry-run")
+check(code == 0 and "P007" not in out.split("사람별")[1] and "검증 마침 표시는 남기지 않았" in out
+      and not (TMP / "data" / "validation" / "validated.json").exists(), "--dry-run: 결과만, 표시 안 남김")
+code, out = run("validate_external.py", "--version", str(vv))
+print("   " + out.strip().replace("\n", "\n   "))
+check(code == 0 and "사람별 (11명)" in out and "P001:" in out and "제외 1" in out, "v 재학습 없이 P 번호 11명 예측 (P007 제외)")
+check("등급 일치" in out and "뇌 나이: r" in out, "집중력·기억력·뇌 나이 r, 평균 오차, 등급 일치")
+vd = TMP / "data" / "validation"
+csvs = list(vd.glob(f"external_v{vv:03d}_*.csv"))
+t10 = _pd.read_csv(csvs[0], dtype={"participantCode": str})
+check(len(t10) == 11 and {"pred_attention", "cg_attention", "pred_grade_attention", "cg_grade_attention",
+                          "pred_memory", "cg_memory", "pred_brainAge", "cg_brainAge"} <= set(t10.columns), "사람별 CSV (data/validation/)")
+check(len(json.loads((vd / "validated.json").read_text())) == 11, "검증 마침 11건 기록")
+code, out = run("update_model.py", "--trigger", "시험")
+print("   " + out.strip().replace("\n", "\n   "))
+h = json.loads((TMP / "models" / "history.json").read_text())[-1]
+check(h["version"] == vv + 1 and h["n_real"] == 11 and h["n_virtual"] == 50 and "가상(모의 연구 가상 50)" in out,
+      "검증 뒤 재학습: 가상 50 + 검증한 실제 11 → 새 버전")
+code, out = run("validate_external.py", "--version", str(vv + 1))
+check("이 모델 학습에 이미 쓴 사람 제외 11" in out and "검증할 실제 기록이 없습니다" in out, "학습에 쓴 사람은 외부 검증 대상 아님")
 
 srv.shutdown()
 shutil.rmtree(TMP)

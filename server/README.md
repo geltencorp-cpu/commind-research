@@ -113,7 +113,7 @@ python3 update_model.py            # 실제 데이터가 늘었을 때만 새 �
 python3 update_model.py --force    # 실제가 그대로여도 새 버전 (예: data/commind-research.xlsx 를 새로 넣었을 때)
 ```
 
-- **학습 데이터** = 실제(동기화) + 가상(`make_virtual_training.py` 100명 + `data/commind-research.xlsx` 시트1).
+- **학습 데이터** = 실제(동기화, **외부 검증을 마친 기록만**) + 가상. 가상은 `data/virtual_profiles_모의연구_가상50.csv`(모의 연구 가상 50, v2 학습 데이터)가 있으면 그것만, 없으면 `make_virtual_training.py` 100명 + `data/commind-research.xlsx` 시트1.
   - 실제 한 명 = 가상 5명 무게 (`config.REAL_WEIGHT`). 실제가 늘어도 **가상은 자동으로 빼지 않고 함께 학습**합니다 (CLAUDE.md 원칙 1). 실제로 인정하는 줄은 드라이브 원시 기록이 있고 기록ID 시각이 검사 시각과 0~60분 안에서 맞는 줄뿐이며, 뺀 줄 수와 이유가 학습 기록에 나옵니다.
   - 시트 엑셀은 원시 기록이 없어 시트 칸 → 지표 변환기(`commind_ai/sheet.py`)로 계산합니다. 못 만드는 지표(B05 머뭇거림, B16 기울기, C01)는 중간값.
   - 빼는 줄: 지정 기록ID 4개(`config.EXCLUDE_RECORD_IDS`), 코그메이트 집중력 빈칸·0, 실제 데이터와 겹치는 기록ID.
@@ -122,6 +122,20 @@ python3 update_model.py --force    # 실제가 그대로여도 새 버전 (예: 
 - 시연 화면 아래 **AI 모델 업데이트 기록**: 버전 카드(가상/실제 수 막대), 버전별 성능 막대, 지금 모델 "가상 ○명 + 실제 ○명".
 - 비교 대시보드: `http://서버IP:8000/dashboard` (콤마인드 AI 예측 vs 코그메이트: r·평균 오차·등급 일치, 산점도, 블랜드-알트만, 등급표, 중요 지표, 사람별 표). "실제 참여자" 탭은 접속 비밀번호를 건 뒤 실제 10명부터 숫자가 나오고, "가상 시연" 탭은 '모의 연구 – 가상 데이터' 표시와 함께 화면 모양만 보여 줌 (성능 아님).
 - 열쇠 없이 하는 시험: `.venv/bin/python tests/test_offline.py` (가짜 응답·가짜 엑셀, 임시 폴더만 씀)
+
+## 외부 검증 (보고서 흐름 ③ → ④, CLAUDE.md 원칙 1)
+
+```bash
+python3 validate_external.py --dry-run   # v2 로 예측·비교만 (검증 마침 표시 안 남김)
+python3 validate_external.py             # v2 로 예측·비교 + 검증 마침 표시 → 이 기록들이 재학습(v3)에 들어감
+python3 update_model.py                  # v3 = 가상 50 + 검증을 마친 실제
+```
+
+- 저장된 모델(기본 v2)을 **재학습 없이** 불러와, 실제 인정 검사를 통과한 **P 번호** 기록 중 학습에 쓰지 않은 사람만 예측합니다.
+  가상 50을 만들 때 쓴 시험 기록의 사람(`config.PILOT_CODES` = P007)과 지정 기록ID, 그 모델 학습에 쓴 사람은 뺍니다.
+- 결과: 화면 + `data/validation/external_vNNN_시각.csv`(사람별 참여번호·예측·코그메이트·예측 등급·실제 등급) + 같은 이름 `.json`(r, 평균 오차, 등급 일치, 등급 C 민감도·특이도). **실제 데이터라 커밋하지 않습니다.**
+- **검증 게이트**: 외부 검증을 안 한 실제 기록은 `update_model.py`(새벽 자동 재학습 포함)가 경고를 띄우고 학습에서 뺍니다.
+  그래서 실제 기록이 동기화돼도 검증 전에 v3 가 만들어지지 않습니다. v3 이후 자동 업데이트(⑤)로 넘어갈 때 `server/.env` 에 `COMMIND_REQUIRE_VALIDATION=0` 을 넣으면 끕니다.
 
 ## 현장 데이터로 다시 학습 (손으로 내려받았을 때)
 

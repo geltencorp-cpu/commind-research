@@ -18,6 +18,11 @@ SYNC_PRED = SYNC / "predictions.json"    # 기록ID → 지금 모델의 예측
 SYNC_STATUS = SYNC / "status.json"       # 마지막 동기화 결과
 
 VIRTUAL_CSV = DATA / "virtual_training.csv"   # make_virtual_training 결과
+# 모의 연구 가상 50 (analysis/make_virtual_profiles.py, v2 학습 데이터). 있으면 재학습의 가상 데이터로 이것만 씀
+VIRTUAL_PROFILES = DATA / "virtual_profiles_모의연구_가상50.csv"
+# 외부 검증 결과 (실제 데이터: 커밋 금지)
+VALIDATION = DATA / "validation"
+VALIDATED = VALIDATION / "validated.json"     # 기록ID → 검증한 모델 버전·시각
 SHEET_XLSX = DATA / "commind-research.xlsx"   # 사용자가 넣는 시트 내보내기 (시트1)
 
 CURRENT_MODEL = Path(os.environ.get("COMMIND_MODEL", MODELS / "commind.joblib"))

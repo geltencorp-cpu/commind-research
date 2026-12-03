@@ -14,8 +14,8 @@ import json
 import numpy as np
 import pandas as pd
 
-from .config import (ADJUST, BRAIN_AGE_COL, EXCLUDE_RECORD_IDS, REAL_WEIGHT, RECORD_TIME_WINDOW_MIN, RULE_ABILITIES,
-                     TARGETS, feature_list, is_test_code)
+from .config import (ADJUST, BRAIN_AGE_COL, EXCLUDE_RECORD_IDS, REAL_WEIGHT, RECORD_TIME_WINDOW_MIN,
+                     REQUIRE_EXTERNAL_VALIDATION_DEFAULT, RULE_ABILITIES, TARGETS, feature_list, is_test_code)
 from . import paths, sheet
 
 CG = ["cg_attention", "cg_memory", BRAIN_AGE_COL]
@@ -119,7 +119,8 @@ def clean_real(d: pd.DataFrame, log: list) -> pd.DataFrame:
     return d
 
 
-def real(log: list) -> pd.DataFrame:
+def real_records(log: list) -> pd.DataFrame:
+    """동기화된 실제 기록 중 실제 인정 검사·제외 기준을 통과한 줄 (외부 검증 게이트 적용 전)"""
     rows = _read_json(paths.SYNC_ROWS, [])
     feats = _read_json(paths.SYNC_FEATURES, {})
     if not rows:
@@ -153,7 +154,37 @@ def real(log: list) -> pd.DataFrame:
     return d
 
 
+def validation_required() -> bool:
+    """외부 검증을 마친 실제 기록만 재학습에 넣을지 (기본 켬, .env COMMIND_REQUIRE_VALIDATION=0 이면 끔)"""
+    from . import envfile
+    v = envfile.get("COMMIND_REQUIRE_VALIDATION")
+    return REQUIRE_EXTERNAL_VALIDATION_DEFAULT if v == "" else v not in ("0", "false", "False", "no")
+
+
+def validated_ids() -> dict:
+    return _read_json(paths.VALIDATED, {})
+
+
+def real(log: list) -> pd.DataFrame:
+    """재학습에 넣을 실제 기록. 외부 검증 게이트가 켜져 있으면 검증을 마친 기록만"""
+    d = real_records(log)
+    if not len(d) or not validation_required():
+        return d
+    done = validated_ids()
+    ok = d["recordId"].astype(str).isin(done)
+    if (~ok).sum():
+        log.append(f"⚠ 경고: 외부 검증을 안 한 실제 기록 {int((~ok).sum())}줄 → 재학습에서 뺌 "
+                   f"(먼저 python3 validate_external.py 로 지금 모델로 예측·비교한 뒤 재학습. 원칙 1 ③→④)")
+    log.append(f"외부 검증을 마친 실제 기록 {int(ok.sum())}줄 → 재학습에 넣음")
+    return d[ok]
+
+
 def virtual_gen(log: list) -> pd.DataFrame:
+    if paths.VIRTUAL_PROFILES.exists():   # 모의 연구 가상 50 (v2 학습 데이터) → v3 = 이것 + 검증한 실제
+        d = pd.read_csv(paths.VIRTUAL_PROFILES, dtype={"participantCode": str})
+        d["source"], d["uid"], d["recordId"] = "virtual_gen", d["participantCode"].astype(str), ""
+        log.append(f"가상(모의 연구 가상 50): {len(d)}명 ({paths.VIRTUAL_PROFILES.name})")
+        return d
     if paths.VIRTUAL_CSV.exists():
         d = pd.read_csv(paths.VIRTUAL_CSV, dtype={"participantCode": str})
     else:
@@ -214,7 +245,11 @@ def build():
     n_real = len(r)
     # 실제 + 가상을 함께 학습 (실제가 늘어도 가상을 자동으로 빼지 않음, 원칙 1)
     vg = virtual_gen(log)
-    vs = virtual_sheet(log, real_ids)
+    if paths.VIRTUAL_PROFILES.exists():
+        vs = pd.DataFrame()
+        log.append("가상(시트): 모의 연구 가상 50을 쓰므로 건너뜀")
+    else:
+        vs = virtual_sheet(log, real_ids)
     parts += [x for x in (vg, vs) if len(x)]
     real_only = n_real > 0 and not (len(vg) or len(vs))
     cols = ["uid", "participantCode", "recordId", "source"] + model_columns()
