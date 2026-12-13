@@ -359,34 +359,40 @@ os.environ["COMMIND_REQUIRE_VALIDATION"] = "1"
 import pandas as _pd
 vp = TMP / "data" / "virtual_profiles_모의연구_가상50.csv"
 _pd.read_csv(TMP / "data" / "virtual_training.csv").head(50).to_csv(vp, index=False)   # 가짜 '가상 50'
-make_people(12, prefix="P")      # P001~P012 (P007 은 시험 기록 사람 → 검증에서 빠져야 함), T01, 099(코그메이트 없음)
+make_people(12, prefix="P")      # P001~P012, T01(시험), 099(코그메이트 없음)
+_rid, _row, _raw = fake_person(40, "P013")    # 자동 입력 프로그램 기록 (기기 SM-T870) → 학습·검증 모두에서 빠져야 함
+_raw["device"]["ua"] = "Mozilla/5.0 (Linux; Android 12; SM-T870) Chrome/120"
+PEOPLE[_rid] = (_row, _raw)
 code, out = run("sync.py")
 check(code == 0, "P 번호 가짜 기록 동기화")
 code, out = run("train.py", "--data", str(vp), "--source", "virtual", "--note", "시험: 가상 50")
 check(code == 0 and "가상 50명 + 실제 0명" in out, "가상만 학습한 버전 만듦")
 vv = json.loads((TMP / "models" / "history.json").read_text())[-1]["version"]
 code, out = run("update_model.py", "--trigger", "시험")
-check("외부 검증을 안 한 실제 기록 12줄" in out and "만들지 않았어요" in out, "검증 전 재학습: 경고하고 실제 기록을 넣지 않음 (P007 포함 12줄)")
+check("외부 검증을 안 한 실제 기록 12줄" in out and "만들지 않았어요" in out, "검증 전 재학습: 경고하고 실제 기록을 넣지 않음 (12줄)")
+check("자동 입력 기록(SM-T870): 1줄" in out, "자동 입력 기록(SM-T870)은 빼고 뺀 수를 로그에 남김")
 code, out = run("validate_external.py", "--version", str(vv), "--dry-run")
-check(code == 0 and "P007" not in out.split("사람별")[1] and "검증 마침 표시는 남기지 않았" in out
+check(code == 0 and "P013" not in out.split("사람별")[1] and "검증 마침 표시는 남기지 않았" in out
       and not (TMP / "data" / "validation" / "validated.json").exists(), "--dry-run: 결과만, 표시 안 남김")
 code, out = run("validate_external.py", "--version", str(vv))
 print("   " + out.strip().replace("\n", "\n   "))
-check(code == 0 and "사람별 (11명)" in out and "P001:" in out and "제외 1" in out, "v 재학습 없이 P 번호 11명 예측 (P007 제외)")
+check(code == 0 and "사람별 (12명)" in out and "P007:" in out and "P013:" not in out, "v 재학습 없이 P 번호 12명 예측 (P007 포함, 자동 입력 P013 제외)")
 check("등급 일치" in out and "뇌 나이: r" in out, "집중력·기억력·뇌 나이 r, 평균 오차, 등급 일치")
 vd = TMP / "data" / "validation"
 csvs = list(vd.glob(f"external_v{vv:03d}_*.csv"))
 t10 = _pd.read_csv(csvs[0], dtype={"participantCode": str})
-check(len(t10) == 11 and {"pred_attention", "cg_attention", "pred_grade_attention", "cg_grade_attention",
+check(len(t10) == 12 and {"pred_attention", "cg_attention", "pred_grade_attention", "cg_grade_attention",
                           "pred_memory", "cg_memory", "pred_brainAge", "cg_brainAge"} <= set(t10.columns), "사람별 CSV (data/validation/)")
-check(len(json.loads((vd / "validated.json").read_text())) == 11, "검증 마침 11건 기록")
+check(len(json.loads((vd / "validated.json").read_text())) == 12, "검증 마침 12건 기록")
+code, out = run("validate_external.py", "--version", str(vv), "--dry-run")
+check("이미 외부 검증을 마친 기록 제외 12" in out and "검증할 실제 기록이 없습니다" in out, "이미 검증한 기록은 다시 예측하지 않음 (새 기록만)")
 code, out = run("update_model.py", "--trigger", "시험")
 print("   " + out.strip().replace("\n", "\n   "))
 h = json.loads((TMP / "models" / "history.json").read_text())[-1]
-check(h["version"] == vv + 1 and h["n_real"] == 11 and h["n_virtual"] == 50 and "가상(모의 연구 가상 50)" in out,
-      "검증 뒤 재학습: 가상 50 + 검증한 실제 11 → 새 버전")
+check(h["version"] == vv + 1 and h["n_real"] == 12 and h["n_virtual"] == 50 and "가상(모의 연구 가상 50)" in out,
+      "검증 뒤 재학습: 가상 50 + 검증한 실제 12 → 새 버전")
 code, out = run("validate_external.py", "--version", str(vv + 1))
-check("이 모델 학습에 이미 쓴 사람 제외 11" in out and "검증할 실제 기록이 없습니다" in out, "학습에 쓴 사람은 외부 검증 대상 아님")
+check("이 모델 학습에 이미 쓴 사람 제외 12" in out and "검증할 실제 기록이 없습니다" in out, "학습에 쓴 사람은 외부 검증 대상 아님")
 
 srv.shutdown()
 shutil.rmtree(TMP)

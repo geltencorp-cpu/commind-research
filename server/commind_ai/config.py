@@ -56,10 +56,16 @@ REAL_WEIGHT = 5.0          # 학습할 때 실제 한 명 = 가상 다섯 명 �
 RECORD_TIME_WINDOW_MIN = (0, 60)
 MIN_REAL_FOR_PERF = 10     # 실제가 이보다 적으면 성능은 '측정 전' (가상으로 잰 숫자는 성능으로 보여 주지 않음)
 # 학습에서 빼는 기록 (사용자 지정: 잘못 저장된 기록)
-EXCLUDE_RECORD_IDS = {"mww3i23c-h9vlsg", "mww3mram-avjnde", "mww42sjy-qtg7n0", "mwwwzpcw-44z7gq"}
+EXCLUDE_RECORD_IDS = {"mww3i23c-h9vlsg", "mww3mram-avjnde", "mww42sjy-qtg7n0", "mwwwzpcw-44z7gq",
+                      # 이번 분석에서만 뺌 (사용자 결정 2026-12-13: 기본정보를 앞사람 것으로 넣어 나이 불확실)
+                      "mxld1ium-hpp9uf", "mxlfy7s0-rn11xe", "mxlixt6c-8u4nzc"}
+# 자동 입력 프로그램 기록 (2026-12-10~11): 원시 기록 device.ua 에 이 글자가 있으면 학습·검증에서 모두 뺌.
+# 시트에서는 지웠지만 드라이브 원시 기록은 남아 있음 (사용자 결정 2026-12-13)
+AUTO_INPUT_UA = ("SM-T870",)
 
 # 가상 50 을 만들 때 쓴 시험 기록의 사람 (외부 검증에서 뺌: '학습에 쓰지 않은 다른 사람'만 검증)
-PILOT_CODES = {"P007"}
+# 2026-12-13 번호를 새로 매김 (참여자 P001~P102, 시험 T001~T005). 예전 P007 은 이제 T004 라 T 규칙으로 빠지므로 비움
+PILOT_CODES: set = set()
 # 보고서 흐름 ③→④ (CLAUDE.md 원칙 1): 외부 검증(validate_external.py)을 마친 실제 기록만 재학습에 넣음.
 # v3 이후 자동 업데이트(⑤)로 넘어갈 때 server/.env 에 COMMIND_REQUIRE_VALIDATION=0 을 넣으면 끔
 REQUIRE_EXTERNAL_VALIDATION_DEFAULT = True

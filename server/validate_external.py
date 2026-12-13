@@ -10,6 +10,7 @@
   - 참여번호가 P 로 시작, 코그메이트 점수 있음(집중력 0 아님), 같은 사람은 첫 검사만
   - 가상 50 을 만들 때 쓴 시험 기록의 사람(config.PILOT_CODES)·지정 기록ID 제외
   - 그 모델의 학습에 들어간 사람 제외 (학습에 쓰지 않은 사람만 = 외부 검증)
+  - 이미 외부 검증을 마친 기록 제외 (새로 들어온 사람만, --include-validated 로 모두)
 결과: 화면 + server/data/validation/ 아래 CSV·JSON (실제 데이터: 커밋 금지).
 검증한 기록ID 는 validated.json 에 남고, 재학습(update_model.py)은 이 기록만 넣습니다 (③ 다음 ④).
 """
@@ -65,6 +66,7 @@ def main():
     ap.add_argument("--version", type=int, default=2)
     ap.add_argument("--prefix", default="P", help="검증할 참여번호 앞글자 (기본 P)")
     ap.add_argument("--dry-run", action="store_true", help="검증 마침 표시(validated.json)를 남기지 않음")
+    ap.add_argument("--include-validated", action="store_true", help="이미 외부 검증을 마친 기록도 다시 예측 (기본은 새 기록만)")
     a = ap.parse_args()
 
     m, table, f = load_version(a.version)
@@ -86,13 +88,19 @@ def main():
     n0 = len(d)
     d = d[~d["participantCode"].astype(str).str.upper().isin({x.upper() for x in PILOT_CODES})
           & ~d["recordId"].astype(str).isin(EXCLUDE_RECORD_IDS)]
-    print(f"  가상 50 만들 때 쓴 시험 기록의 사람({', '.join(sorted(PILOT_CODES))})·지정 기록ID 제외 {n0 - len(d)}")
+    who = f"가상 50 만들 때 쓴 시험 기록의 사람({', '.join(sorted(PILOT_CODES))})·" if PILOT_CODES else ""
+    print(f"  {who}지정 기록ID 제외 {n0 - len(d)}")
     if table is not None and len(table):
         trained_r = set(table.get("recordId", pd.Series(dtype=str)).dropna().astype(str)) - {""}
         trained_u = set(table.loc[table.get("source", "") == "real", "uid"].astype(str)) if "source" in table else set()
         n0 = len(d)
         d = d[~d["recordId"].astype(str).isin(trained_r) & ~d["participantCode"].astype(str).isin(trained_u)]
         print(f"  이 모델 학습에 이미 쓴 사람 제외 {n0 - len(d)}")
+    if not a.include_validated:
+        done0 = dataset.validated_ids()
+        n0 = len(d)
+        d = d[~d["recordId"].astype(str).isin(done0)]
+        print(f"  이미 외부 검증을 마친 기록 제외 {n0 - len(d)} (다시 보려면 --include-validated)")
     if not len(d):
         print("검증할 실제 기록이 없습니다.")
         return

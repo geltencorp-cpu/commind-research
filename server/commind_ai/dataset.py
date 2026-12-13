@@ -14,7 +14,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from .config import (ADJUST, BRAIN_AGE_COL, EXCLUDE_RECORD_IDS, REAL_WEIGHT, RECORD_TIME_WINDOW_MIN,
+from .config import (ADJUST, AUTO_INPUT_UA, BRAIN_AGE_COL, EXCLUDE_RECORD_IDS, REAL_WEIGHT, RECORD_TIME_WINDOW_MIN,
                      REQUIRE_EXTERNAL_VALIDATION_DEFAULT, RULE_ABILITIES, TARGETS, feature_list, is_test_code)
 from . import paths, sheet
 
@@ -59,16 +59,54 @@ def _parse_time(v) -> dt.datetime | None:
     return t.replace(tzinfo=dt.timezone.utc) if t.tzinfo is None else t.astimezone(dt.timezone.utc)
 
 
-def verify_real(d: pd.DataFrame, log: list, raw_ids: set, time_col: str = "isoTime") -> pd.DataFrame:
+def raw_device_ua(raw_dir=None) -> dict:
+    """기록ID → 원시 기록 device.ua. data/sync/raw_ua.json 에 기억해 두고 새 파일만 읽음"""
+    raw_dir = paths.RAW if raw_dir is None else raw_dir
+    cache_p = paths.RAW_UA if raw_dir == paths.RAW else None
+    cache = _read_json(cache_p, {}) if cache_p else {}
+    out, changed = {}, False
+    for f in sorted(raw_dir.glob("*.json")) if raw_dir.exists() else []:
+        key = f"{f.name}:{f.stat().st_size}:{int(f.stat().st_mtime)}"
+        if key in cache:
+            rid, ua = cache[key]
+        else:
+            try:
+                r = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            rid, ua = str(r.get("recordId") or f.stem), str((r.get("device") or {}).get("ua") or "")
+            cache[key] = [rid, ua]
+            changed = True
+        out[rid] = ua
+    if cache_p and changed:
+        cache_p.parent.mkdir(parents=True, exist_ok=True)
+        cache_p.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    return out
+
+
+def auto_input_ids(raw_dir=None) -> set:
+    """원시 기록 device.ua 에 AUTO_INPUT_UA 글자가 있는 기록ID (자동 입력 프로그램 기록)"""
+    return {rid for rid, ua in raw_device_ua(raw_dir).items() if any(m in ua for m in AUTO_INPUT_UA)}
+
+
+def verify_real(d: pd.DataFrame, log: list, raw_ids: set, time_col: str = "isoTime",
+                auto_ids: set | None = None) -> pd.DataFrame:
     """실제 데이터로 인정하는 줄만 남김 (CLAUDE.md 원칙 1). 뺀 줄 수와 이유를 log 에 남김.
+    - 자동 입력 프로그램 기록 (원시 기록 device.ua 에 AUTO_INPUT_UA) → 뺌 (auto_ids 를 주면 그것, 없으면 data/sync/raw 에서 찾음)
     - 드라이브 원시 기록(JSON)이 없는 줄 → 뺌 (raw_ids = 원시 기록이 있는 기록ID)
     - 기록ID 시각(검사 시작)이 time_col(시트 저장 시각)보다 0~60분 앞서지 않는 줄 → 뺌
       (시각을 읽을 수 없는 기록ID·저장 시각도 맞지 않는 것으로 봄)"""
     lo, hi = RECORD_TIME_WINDOW_MIN
+    if auto_ids is None:
+        auto_ids = auto_input_ids()
+    if auto_ids:
+        log.append(f"자동 입력 기록 검사: 원시 기록 중 device.ua 에 {', '.join(AUTO_INPUT_UA)} 가 있는 기록 {len(auto_ids)}건")
     reasons, examples = [], {}
     for _, r in d.iterrows():
         rid = str(r.get("recordId") or "")
         why = []
+        if rid in auto_ids:
+            why.append(f"자동 입력 기록({', '.join(AUTO_INPUT_UA)})")
         if rid not in raw_ids:
             why.append("원시 기록 없음")
         t_id, t_save = record_id_time(rid), _parse_time(r.get(time_col))

@@ -10,6 +10,7 @@
        python3 train.py --data data/training.csv --source real
 
 빼는 기준 (CLAUDE.md 원칙 1, 3):
+- 자동 입력 프로그램 기록 (--raw-dir 의 원시 기록 device.ua 에 config.AUTO_INPUT_UA, 예: SM-T870)
 - 실제로 인정하지 않는 줄: 드라이브 원시 기록(JSON)이 없는 줄(= 1)의 지표 표에 없는 기록ID),
   기록ID 앞부분(36진수 시각 = 검사 시작)이 시트 'ISO시각'(저장 시각)보다 0~60분 앞서지 않는 줄.
   시트에 손으로 넣은 줄이 학습에 들어가지 않게 합니다. 뺀 줄 수와 이유를 화면에 보여 줍니다.
@@ -24,7 +25,7 @@ from pathlib import Path
 import pandas as pd
 
 from commind_ai.config import ADJUST, BRAIN_AGE_COL, RULE_ABILITIES, TARGETS, feature_list
-from commind_ai.dataset import clean_real, verify_real
+from commind_ai.dataset import auto_input_ids, clean_real, verify_real
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,6 +41,7 @@ def main():
     ap.add_argument("features")
     ap.add_argument("sheet")
     ap.add_argument("-o", "--out", default="data/training.csv")
+    ap.add_argument("--raw-dir", help="원시 기록 JSON 폴더 (자동 입력 기록 검사용, 1)에서 쓴 폴더)")
     a = ap.parse_args()
 
     f = pd.read_csv(a.features, dtype={"연구참여번호": str, "기록ID": str})
@@ -49,7 +51,10 @@ def main():
     if "recordId" not in s or "isoTime" not in s:
         raise SystemExit("시트 CSV에 '기록ID' 또는 'ISO시각' 칸이 없습니다. 첫 번째 탭 전체를 CSV로 내려받았는지 확인해 주세요.")
     log = [f"지표(원시 기록) {len(f)}줄, 시트 {len(s)}줄"]
-    s = verify_real(s, log, raw_ids=set(f["기록ID"].dropna().astype(str)))   # 실제로 인정하는 줄만
+    auto = auto_input_ids(Path(a.raw_dir).expanduser()) if a.raw_dir else set()
+    if not a.raw_dir:
+        log.append("자동 입력 기록 검사: --raw-dir 가 없어 건너뜀 (원시 기록 폴더를 주면 device.ua 로 검사)")
+    s = verify_real(s, log, raw_ids=set(f["기록ID"].dropna().astype(str)), auto_ids=auto)   # 실제로 인정하는 줄만
     d = f.merge(s, left_on="기록ID", right_on="recordId", how="inner")
     log.append(f"기록ID로 이어진 줄 {len(d)}")
 

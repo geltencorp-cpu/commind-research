@@ -16,6 +16,7 @@ SYNC_ROWS = SYNC / "rows.json"           # 시트 기록 (전화번호 없음, �
 SYNC_FEATURES = SYNC / "features.json"   # 기록ID → 지표
 SYNC_PRED = SYNC / "predictions.json"    # 기록ID → 지금 모델의 예측
 SYNC_STATUS = SYNC / "status.json"       # 마지막 동기화 결과
+RAW_UA = SYNC / "raw_ua.json"            # 기록ID → 원시 기록 device.ua (자동 입력 기록 검사용, 원시 기록을 매번 다 읽지 않으려고)
 
 VIRTUAL_CSV = DATA / "virtual_training.csv"   # make_virtual_training 결과
 # 모의 연구 가상 50 (analysis/make_virtual_profiles.py, v2 학습 데이터). 있으면 재학습의 가상 데이터로 이것만 씀
