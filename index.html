@@ -1349,6 +1349,19 @@
             MIN_MS: 60000, NOPLAY_MS: 60000, CAP_MS: 120000,
             page: null, q: null, enterAt: 0, lastTick: 0, watched: 0, open: true, taps: 0, timer: null, results: {},
             msg() { return this.page ? this.page.querySelector('.vgate-msg') : null; },
+            // [시연] 주소에 ?demo=1 을 붙였을 때만 보이는 건너뛰기 버튼 (현장 수집 화면에는 나오지 않음)
+            DEMO: new URLSearchParams(location.search).has('demo'),
+            skipBtn(m, show) {
+                let b = this.page && this.page.querySelector('.vgate-skip');
+                if (!show) { if (b) b.style.display = 'none'; return; }
+                if (!b) {
+                    b = document.createElement('button');
+                    b.type = 'button'; b.className = 'btn-bigvideo vgate-skip'; b.innerText = '⏭ 영상 건너뛰기 (시연)';
+                    b.onclick = (e) => { e.stopPropagation(); if (!this.open) this.unlock('demo_skip', performance.now() - this.enterAt); };
+                    m.insertAdjacentElement('afterend', b);
+                }
+                b.style.display = '';
+            },
             enter(page, q) {
                 this.stop();
                 this.page = page; this.q = q;
@@ -1362,6 +1375,7 @@
                 this.enterAt = this.lastTick = performance.now();
                 page.classList.add('vgate-locked');
                 m.className = 'vgate-msg show';
+                if (this.DEMO) this.skipBtn(m, true);   // [시연] ?demo=1 일 때만 '영상 건너뛰기' 버튼
                 ResearchLog.event('video_gate', { q, phase: 'lock', minMs: this.MIN_MS });
                 this.timer = setInterval(() => this.tick(), 250);
                 this.tick();
@@ -1382,6 +1396,7 @@
                 this.open = true; clearInterval(this.timer); this.timer = null;
                 this.page.classList.remove('vgate-locked');
                 const m = this.msg();
+                this.skipBtn(m, false);
                 if (m) { m.className = 'vgate-msg show open'; m.innerText = '이제 답을 골라 주세요'; }
                 this.results[this.q] = { reason, unlockMs: Math.round(wall), watchedMs: Math.round(this.watched), lockedTaps: this.taps, first: this.first };
                 ResearchLog.event('video_gate', Object.assign({ q: this.q, phase: 'open' }, this.results[this.q]));
