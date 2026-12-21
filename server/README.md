@@ -152,3 +152,17 @@ python3 train.py --data data/training.csv --source real --note "현장 1차"   #
 ```
 T로 시작하는 참여번호(진행자 시험), 코그메이트 집중력 0.0(검사 미완료), 같은 사람의 두 번째 검사는 자동으로 빠집니다.
 학습 데이터 파일(`data/`)과 모델(`models/`)은 저장소에 올리지 않습니다.
+
+## 여러 모델 비교 (라쏘 포함, AutoML 방식)
+
+교수님 피드백(2026-12-21)에 따라, 지금 모델(규제 선형회귀·XGBoost)과 같은 조건으로 13개 모델을 한꺼번에 비교합니다.
+PyCaret 의 `compare_models()` 와 같은 생각이며, 성능은 **실제 데이터 LOOCV** 로만 잽니다. 지금 서버 모델은 바꾸지 않습니다.
+
+```bash
+cd server && .venv/bin/python compare_models.py      # 2~5분, 결과: data/model_compare.json (모델별 숫자만)
+```
+
+- 조건 A `same`: 주요 지표 + 보정 변수, 가상 + 실제(×5) 학습 → 지금 모델과 같은 조건
+- 조건 B `allfeat`: 실제만, 원시 기록 지표 전체 + 보정 변수 → 라쏘가 스스로 고른 지표를 봄
+- 화면: `http://<이 PC IP>:8000/models` (대시보드 위쪽 '여러 모델 비교 →'). 화면의 '지금 다시 비교' 버튼으로도 실행
+- 비밀번호(COMMIND_PASSWORD)가 걸려 있을 때만 보입니다

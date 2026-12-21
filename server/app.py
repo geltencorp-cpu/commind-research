@@ -10,6 +10,9 @@ POST /api/model/update        지금 다시 학습 (실제 데이터가 늘었�
 GET  /api/model/update        다시 학습 진행 상태
 GET  /dashboard                콤마인드 vs 코그메이트 비교 대시보드
 GET  /api/compare?kind=real   비교 결과 (real: 실제 참여자 / virtual: 가상 시연, '모의 연구 – 가상 데이터')
+GET  /models                  여러 모델 비교 화면 (라쏘 포함, AutoML 방식)
+GET  /api/model_compare       여러 모델 비교 결과 (실제 데이터 LOOCV, 모델별 숫자만)
+POST /api/model_compare/run   여러 모델 비교 다시 실행 (몇 분, 지금 모델은 바꾸지 않음)
 GET  /api/oof                 실제 참여자의 교차검증 예측 vs 코그메이트 (산점도)
 GET  /api/people              학습 데이터 참여자 목록 (가상/실제 표시)
 POST /api/score/person/{id}   학습 데이터의 한 사람 결과 (그 사람을 빼고 학습한 교차검증 예측 포함)
@@ -292,6 +295,50 @@ def model_update():
 @app.get("/api/model/update")
 def model_update_status():
     return {**_UPD, "current": model_info()}
+
+
+# ---------------------------------------------------------- 여러 모델 비교 (교수님 피드백: 라쏘 포함 여러 모델)
+_CMP = {"running": False, "error": None}
+
+
+@app.get("/models")
+def models_page():
+    return FileResponse(HERE / "static" / "models.html")
+
+
+def _run_compare():
+    import warnings
+    from commind_ai import compare as cmp
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            cmp.run()
+        _CMP["error"] = None
+    except Exception as e:
+        _CMP["error"] = f"{type(e).__name__}: {e}"
+    finally:
+        _CMP["running"] = False
+
+
+@app.get("/api/model_compare")
+def model_compare():
+    """실제 데이터로 잰 숫자라 비밀번호가 걸려 있을 때만 보여 줌 (사람별 값은 없음)"""
+    from commind_ai import compare as cmp
+    if not real_allowed():
+        return {"locked": True, "message": "접속 비밀번호(server/.env 의 COMMIND_PASSWORD)를 정하면 보입니다."}
+    return _clean({"locked": False, "running": _CMP["running"], "error": _CMP["error"],
+                   "result": cmp.load(), "model": model_info(),
+                   "chosen": {k: t.get("chosen") for k, t in M()[0].card.get("targets", {}).items()}})
+
+
+@app.post("/api/model_compare/run")
+def model_compare_run():
+    if not real_allowed():
+        raise HTTPException(403, "접속 비밀번호를 먼저 정해 주세요")
+    if not _CMP["running"]:
+        _CMP.update(running=True, error=None)
+        threading.Thread(target=_run_compare, daemon=True).start()
+    return {"running": True}
 
 
 # ---------------------------------------------------------- 학습 데이터

@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>여러 모델 비교 · 콤마인드</title>
+<style>
+  :root {
+    --ink:#1f2933; --sub:#5f6b7a; --line:#e3e8ee; --bg:#f6f8fa; --card:#fff;
+    --att:#5b4bd6; --mem:#0f8a6a; --good:#1e8449; --bad:#c0392b; --warn:#9a6700;
+    --k-base:#9aa5b1; --k-lin:#3b82c4; --k-ker:#8e5bd6; --k-tree:#0f8a6a; --k-ens:#c2541d; --cur:#f0b429;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Pretendard","Noto Sans KR","Apple SD Gothic Neo",system-ui,sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:14px max(16px, 2vw); background:#fff; border-bottom:1px solid var(--line); }
+  header h1 { font-size:20px; margin:0; }
+  header a { color:var(--sub); font-size:14px; text-decoration:none; }
+  header a:hover { text-decoration:underline; }
+  .chip { display:inline-flex; gap:6px; align-items:center; padding:5px 12px; border-radius:20px; font-size:13px; background:#eef2f6; color:var(--sub); }
+  .chip b { color:var(--ink); }
+  .wrap { padding:16px max(16px, 2vw) 48px; display:grid; gap:16px; max-width:1400px; margin:0 auto; }
+  .banner { padding:12px 16px; border-radius:12px; font-size:15px; line-height:1.6; background:#eef6f3; border:1px solid #cfe6dd; }
+  .banner.wait { background:#eef2f6; border-color:var(--line); color:var(--sub); }
+  .banner.err { background:#fdecea; border-color:#f5c2bd; color:var(--bad); }
+  .bar-row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .tab { padding:8px 16px; border-radius:10px; border:1px solid var(--line); background:#fff; font:inherit; font-size:15px; cursor:pointer; color:var(--sub); }
+  .tab[aria-selected="true"] { border-color:var(--ink); color:var(--ink); font-weight:700; }
+  .tab small { font-weight:400; color:var(--sub); }
+  .sp { flex:1; }
+  button.run { padding:8px 14px; border-radius:10px; border:1px solid var(--ink); background:var(--ink); color:#fff; font:inherit; font-size:14px; cursor:pointer; }
+  button.run[disabled] { opacity:.5; cursor:wait; }
+  .desc { color:var(--sub); font-size:14px; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(560px, 100%), 1fr)); gap:16px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; min-width:0; }
+  .panel h2 { font-size:17px; margin:0 0 2px; color:var(--c); }
+  .muted { color:var(--sub); font-size:13px; line-height:1.5; }
+  .best { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin:10px 0 12px; }
+  .best > div { background:#fafbfc; border:1px solid #f0f2f5; border-radius:10px; padding:8px 10px; }
+  .best .k { font-size:12px; color:var(--sub); }
+  .best .v { font-size:17px; font-weight:800; margin-top:2px; }
+  .best .h { font-size:12px; color:var(--sub); }
+  .bars { display:grid; grid-template-columns:minmax(150px, 230px) 1fr 52px; gap:5px 10px; align-items:center; font-size:13px; }
+  .bars .nm { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bars .nm.cur { font-weight:700; }
+  .bars .track { position:relative; height:16px; background:#f3f5f8; border-radius:5px; }
+  .bars .fill { position:absolute; top:0; bottom:0; left:0; border-radius:5px; }
+  .bars .ref { position:absolute; top:-3px; bottom:-3px; width:0; border-left:2px dashed var(--bad); }
+  .bars .val { text-align:right; font-variant-numeric:tabular-nums; font-weight:700; }
+  .star { color:var(--cur); }
+  .legend { display:flex; gap:12px; flex-wrap:wrap; font-size:12px; color:var(--sub); margin:8px 0 4px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:4px; vertical-align:-1px; }
+  .tw { overflow-x:auto; margin-top:12px; border:1px solid var(--line); border-radius:10px; }
+  table { border-collapse:collapse; width:100%; font-size:13px; font-variant-numeric:tabular-nums; min-width:640px; }
+  th, td { padding:7px 9px; border-bottom:1px solid #f1f3f5; text-align:right; white-space:nowrap; }
+  th { background:#fafbfc; color:var(--sub); font-weight:500; cursor:pointer; user-select:none; }
+  th:first-child, td:first-child { text-align:left; }
+  tr.cur td { background:#fff9e8; }
+  tr.base td { color:var(--sub); }
+  td.top { color:var(--good); font-weight:800; }
+  .lasso { margin-top:12px; }
+  .lasso .lb { display:grid; grid-template-columns:minmax(140px, 220px) 1fr; gap:4px 10px; align-items:center; font-size:13px; margin-top:6px; }
+  .lasso .b { height:11px; border-radius:5px; }
+  details summary { cursor:pointer; font-weight:600; }
+  details p { margin:8px 0; font-size:14px; line-height:1.6; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>여러 모델 비교 <span style="font-weight:400;color:var(--sub);font-size:15px">라쏘 포함 · AutoML 방식</span></h1>
+  <span class="chip" id="chip">불러오는 중…</span>
+  <a href="/dashboard">← 콤마인드 vs 코그메이트</a>
+  <a href="/">시연 화면</a>
+</header>
+<div class="wrap">
+  <div class="banner" id="intro">
+    같은 데이터, 같은 검증 방법(<b>실제 참여자 한 명씩 빼고 학습해 그 사람 맞히기, LOOCV</b>)으로 여러 모델을 한꺼번에 돌려 나란히 비교합니다.
+    PyCaret 같은 AutoML 도구의 ‘모델 비교’와 같은 생각입니다. <b>점선</b>은 ‘평균으로 찍기’ 기준선으로, 이보다 나아야 의미가 있습니다.
+  </div>
+  <div class="banner wait" id="msg" hidden></div>
+  <div class="bar-row" id="controls" hidden>
+    <span class="tab" style="border:none;padding-left:0;cursor:default">조건</span>
+    <div id="settings" class="bar-row"></div>
+    <span class="sp"></span>
+    <span class="tab" style="border:none;cursor:default">막대</span>
+    <div id="metrics" class="bar-row"></div>
+    <button class="run" id="run">지금 다시 비교</button>
+  </div>
+  <div class="desc" id="sdesc"></div>
+  <div class="grid2" id="targets"></div>
+  <div class="panel">
+    <details>
+      <summary>숫자 읽는 법 · 주의할 점</summary>
+      <p><b>r</b>: 코그메이트가 높은 사람일수록 AI도 높게 보는지 (1에 가까울수록 좋음). <b>평균 오차</b>: 한 사람당 몇 점 다른지 (작을수록 좋음).
+      <b>가중 카파(κw)</b>: 우연히 맞을 몫을 뺀 등급 일치도. <b>C 민감도</b>: 코그메이트 등급 C(15점 미만) 중 AI도 C로 본 비율.</p>
+      <p><b>라쏘</b>는 도움이 안 되는 지표의 가중치를 0으로 만들어 스스로 지표를 고릅니다. 남긴 지표를 보면 어떤 행동이 점수와 관계있는지 알 수 있습니다 (− 는 값이 클수록 점수가 낮아짐).</p>
+      <p>여러 모델 중 가장 좋은 숫자를 고르면 운이 조금 섞입니다. 모델 차이가 작으면 <b>단순한 모델</b>을 쓰고, 새 참여자로 다시 확인합니다.
+      성능은 실제 데이터로만 재며, 이 화면은 지금 서버 모델을 바꾸지 않습니다. 진단이 아니라 코그메이트 기준 <b>선별 성능</b>입니다.</p>
+    </details>
+  </div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const f = (v, d = 2) => v === null || v === undefined || Number.isNaN(v) ? '–' : Number(v).toFixed(d);
+const pct = (v) => v === null || v === undefined ? '–' : Math.round(v * 100) + '%';
+const KIND = { '기준선': 'var(--k-base)', '선형': 'var(--k-lin)', '거리·커널': 'var(--k-ker)', '트리': 'var(--k-tree)', '앙상블': 'var(--k-ens)' };
+const TCOL = { attention: 'var(--att)', memory: 'var(--mem)' };
+const METRICS = {
+  r: { name: 'r', hi: true, fmt: (v) => f(v), max: 1 },
+  mae: { name: '평균 오차', hi: false, fmt: (v) => f(v, 1) },
+  kappa: { name: '가중 카파', hi: true, fmt: (v) => f(v), max: 1 },
+  sens_c: { name: 'C 민감도', hi: true, fmt: pct, max: 1 },
+};
+let D = null, SET = null, MET = 'r', SORT = {};
+
+async function load() {
+  const r = await fetch('/api/model_compare');
+  if (!r.ok) { show('불러오지 못했어요 (' + r.status + ')', 'err'); return; }
+  D = await r.json();
+  if (D.locked) { show(esc(D.message), 'wait'); $('chip').textContent = '잠김'; return; }
+  const res = D.result;
+  $('controls').hidden = false;
+  $('run').disabled = !!D.running;
+  $('run').textContent = D.running ? '비교 중… (몇 분)' : '지금 다시 비교';
+  if (D.error) show('지난 비교에서 오류: ' + esc(D.error), 'err'); else if (D.running) show('비교하는 중이에요. 끝나면 자동으로 바뀝니다.', 'wait'); else $('msg').hidden = true;
+  if (D.running) setTimeout(load, 5000);
+  if (!res) { if (!D.running) show('아직 비교 결과가 없어요. ‘지금 다시 비교’를 누르거나 서버에서 <code>python3 compare_models.py</code>를 실행하세요.', 'wait'); $('chip').textContent = '결과 없음'; return; }
+  $('chip').innerHTML = `실제 <b>${res.n_real}명</b> + 가상 <b>${res.n_virtual}명</b> · ${esc((res.made_at || '').replace('T', ' ').slice(0, 16))} 비교`;
+  if (res.status) { show(esc(res.status), 'wait'); return; }
+  const keys = Object.keys(res.settings || {});
+  if (!SET || !keys.includes(SET)) SET = keys[0];
+  $('settings').innerHTML = keys.map(k => `<button class="tab" aria-selected="${k === SET}" data-s="${k}">${esc(res.settings[k].title)}</button>`).join('');
+  $('settings').querySelectorAll('button').forEach(b => b.onclick = () => { SET = b.dataset.s; render(); load_tabs(); });
+  load_tabs();
+  render();
+}
+function load_tabs() {
+  $('metrics').innerHTML = Object.entries(METRICS).map(([k, m]) => `<button class="tab" aria-selected="${k === MET}" data-m="${k}">${m.name}</button>`).join('');
+  $('metrics').querySelectorAll('button').forEach(b => b.onclick = () => { MET = b.dataset.m; load_tabs(); render(); });
+  $('settings').querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', b.dataset.s === SET));
+}
+function show(html, cls) { const m = $('msg'); m.hidden = false; m.className = 'banner ' + cls; m.innerHTML = html; }
+
+function render() {
+  const s = D.result.settings[SET];
+  $('sdesc').textContent = s.desc;
+  $('targets').innerHTML = Object.entries(s.targets).map(([tk, t]) => panel(tk, t)).join('');
+  document.querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
+    const tk = th.dataset.t, k = th.dataset.k;
+    SORT[tk] = { k, dir: SORT[tk] && SORT[tk].k === k ? -SORT[tk].dir : 1 }; render();
+  });
+}
+
+function panel(tk, t) {
+  const m = METRICS[MET];
+  const rows = t.rows.filter(r => r[MET] !== null && r[MET] !== undefined);
+  const base = t.rows.find(r => r.key === 'baseline');
+  const sorted = [...rows].sort((a, b) => m.hi ? b[MET] - a[MET] : a[MET] - b[MET]);
+  const vals = rows.map(r => r[MET]);
+  const max = m.max ?? Math.max(...vals) * 1.1;
+  const min = Math.min(0, ...vals);
+  const pos = (v) => Math.max(0, (v - min) / (max - min) * 100);
+  const real = t.rows.filter(r => r.key !== 'baseline');
+  const bestR = [...real].filter(r => r.r !== null).sort((a, b) => b.r - a.r)[0];
+  const bestE = [...real].sort((a, b) => a.mae - b.mae)[0];
+  const chosen = D.chosen && D.chosen[tk];
+  const cur = t.rows.find(r => r.key === (chosen === 'linear' ? 'ridge' : chosen)) || t.rows.find(r => r.current);
+  const bars = sorted.map(r => `
+    <div class="nm ${r.current ? 'cur' : ''}" title="${esc(r.name)}">${r.current ? '<span class="star">★</span> ' : ''}${esc(r.name)}</div>
+    <div class="track"><div class="fill" style="width:${pos(r[MET])}%;background:${KIND[r.kind] || '#999'}"></div>
+      ${base && base[MET] !== null && r.key !== 'baseline' ? `<div class="ref" style="left:${pos(base[MET])}%"></div>` : ''}</div>
+    <div class="val">${m.fmt(r[MET])}</div>`).join('');
+  const sk = SORT[tk] || { k: 'mae', dir: 1 };
+  const trows = [...t.rows].sort((a, b) => ((a[sk.k] ?? -1e9) > (b[sk.k] ?? -1e9) ? 1 : -1) * sk.dir);
+  const top = (k, hi) => { const v = real.map(r => r[k]).filter(x => x !== null && x !== undefined); return v.length ? (hi ? Math.max(...v) : Math.min(...v)) : null; };
+  const tops = { r: top('r', true), mae: top('mae', false), grade_agree: top('grade_agree', true), kappa: top('kappa', true), sens_c: top('sens_c', true), spec_c: top('spec_c', true) };
+  const cell = (r, k, fm) => `<td class="${r.key !== 'baseline' && r[k] !== null && r[k] === tops[k] ? 'top' : ''}">${fm(r[k])}</td>`;
+  const th = (k, label) => `<th data-t="${tk}" data-k="${k}">${label}${sk.k === k ? (sk.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+  const L = t.lasso;
+  const lmax = L && L.kept.length ? Math.max(...L.kept.map(x => Math.abs(x[1]))) : 1;
+  const NICE = { B23: '카드 위치 기억 오류' };
+  const lab = (c) => { const p = c.split('_'); if (NICE[p[0]]) return `<b>${p[0]}</b> ${NICE[p[0]]}`; return /^[A-Z]\d\d$/.test(p[0]) ? `<b>${p[0]}</b> ${esc(p.slice(1).join(' '))}` : esc({ pf_age: '나이 (보정)', pf_eduYears: '교육연수 (보정)', pf_digital: '기기 사용 (보정)', pf_tremor: '손떨림 (보정)' }[c] || c); };
+  return `<div class="panel" style="--c:${TCOL[tk] || 'var(--ink)'}">
+    <h2>${esc(t.name)}</h2>
+    <div class="muted">지표 ${t.n_features}개 · 모델 ${t.rows.length}개 · 막대: ${m.name} ${m.hi ? '(클수록 좋음)' : '(작을수록 좋음)'}</div>
+    <div class="best">
+      <div><div class="k">r 가장 높음</div><div class="v">${f(bestR && bestR.r)}</div><div class="h">${esc(bestR && bestR.name)}</div></div>
+      <div><div class="k">평균 오차 가장 작음</div><div class="v">${f(bestE && bestE.mae, 1)}점</div><div class="h">${esc(bestE && bestE.name)}</div></div>
+      <div><div class="k">지금 서버 모델</div><div class="v">${f(cur && cur.r)} · ${f(cur && cur.mae, 1)}점</div><div class="h">${esc(cur && cur.name)} (r · 평균 오차)</div></div>
+    </div>
+    <div class="bars">${bars}</div>
+    <div class="legend">${Object.entries(KIND).map(([k, c]) => `<span><i style="background:${c}"></i>${k}</span>`).join('')}<span><span class="star">★</span> 지금 서버 모델 후보</span><span style="color:var(--bad)">┆ 기준선</span></div>
+    <div class="tw"><table>
+      <tr><th data-t="${tk}" data-k="name">모델</th>${th('r', 'r')}${th('mae', '평균 오차')}${th('grade_agree', '등급 일치')}${th('kappa', 'κw')}${th('sens_c', 'C 민감도')}${th('spec_c', 'C 특이도')}</tr>
+      ${trows.map(r => `<tr class="${r.current ? 'cur' : ''} ${r.key === 'baseline' ? 'base' : ''}"><td>${r.current ? '★ ' : ''}${esc(r.name)}</td>
+        ${cell(r, 'r', (v) => f(v))}${cell(r, 'mae', (v) => f(v, 1))}${cell(r, 'grade_agree', pct)}${cell(r, 'kappa', (v) => f(v))}${cell(r, 'sens_c', pct)}${cell(r, 'spec_c', pct)}</tr>`).join('')}
+    </table></div>
+    ${L ? `<div class="lasso"><b>라쏘가 고른 지표</b> <span class="muted">${L.n_all}개 중 ${L.n_kept}개 남김 (0이 된 지표는 뺌)</span>
+      <div class="lb">${L.kept.slice(0, 12).map(([c, v]) => `<div>${lab(c)}</div><div><div class="b" style="width:${Math.abs(v) / lmax * 100}%;background:${v < 0 ? 'var(--bad)' : 'var(--good)'}" title="${f(v)}"></div></div>`).join('')}</div>
+      <div class="muted" style="margin-top:4px"><span style="color:var(--bad)">빨강</span>: 값이 클수록 점수가 낮아짐 · <span style="color:var(--good)">초록</span>: 값이 클수록 점수가 높아짐</div></div>` : ''}
+  </div>`;
+}
+
+$('run').onclick = async () => {
+  $('run').disabled = true;
+  const r = await fetch('/api/model_compare/run', { method: 'POST' });
+  if (!r.ok) { show('시작하지 못했어요 (' + r.status + ')', 'err'); $('run').disabled = false; return; }
+  setTimeout(load, 1500);
+};
+load();
+</script>
+</body>
+</html>
