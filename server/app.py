@@ -48,12 +48,22 @@ _M = {"mtime": None, "model": None, "table": None}
 _M_LOCK = threading.Lock()
 
 
+def _rename_card(card):
+    """예전에 학습한 모델 카드의 모델 이름을 지금 이름으로 (예: '규제 선형회귀' → '릿지 (규제 선형회귀)')"""
+    from commind_ai.config import TARGETS
+    from commind_ai.model import CANDIDATES
+    for k, t in (card.get("targets") or {}).items():
+        if k in TARGETS and t.get("chosen") in CANDIDATES:   # 뇌 나이(나이 + 두 점수)는 그대로
+            t["chosen_name"] = CANDIDATES[t["chosen"]].name
+
+
 def M():
     st = paths.CURRENT_MODEL.stat().st_mtime
     if _M["mtime"] != st:
         with _M_LOCK:
             if _M["mtime"] != st:
                 b = joblib.load(paths.CURRENT_MODEL)
+                _rename_card(b["model"].card)
                 _M.update(model=b["model"], table=b["table"], mtime=st, preds={})
     return _M["model"], _M["table"]
 

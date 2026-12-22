@@ -108,7 +108,7 @@ def _n_alphas(cls, n):
 MODELS = {
     "baseline": ("평균으로 찍기 (기준선)", lambda: _Wrap(DummyRegressor, scale=False), "기준선"),
     "ols": ("선형회귀 (규제 없음)", lambda: _Wrap(LinearRegression), "선형"),
-    "ridge": ("릿지 · 규제 선형회귀 (지금 후보)", lambda: _Wrap(lambda: Ridge(alpha=1.0)), "선형"),
+    "ridge": ("릿지 · 강도 고정 (지금 후보)", lambda: _Wrap(lambda: Ridge(alpha=1.0)), "선형"),
     "ridgecv": ("릿지 · 강도 자동", lambda: _Wrap(lambda: RidgeCV(alphas=RIDGE_ALPHAS)), "선형"),
     "lasso": ("라쏘", lambda: _Wrap(lambda: LassoCV(cv=5, **_n_alphas(LassoCV, 50), max_iter=20000, random_state=7)), "선형"),
     "enet": ("엘라스틱넷", lambda: _Wrap(lambda: ElasticNetCV(l1_ratio=[.2, .5, .8], cv=5, **_n_alphas(ElasticNetCV, 40),
@@ -264,6 +264,13 @@ def _save(out):
 
 def load():
     try:
-        return json.loads(OUT.read_text(encoding="utf-8"))
+        out = json.loads(OUT.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         return None
+    # 예전에 저장한 결과도 지금 이름으로 보여 줌 (이름만 바꿔도 다시 비교하지 않아도 되게)
+    for s in (out.get("settings") or {}).values():
+        for t in (s.get("targets") or {}).values():
+            for r in t.get("rows") or []:
+                if r.get("key") in MODELS:
+                    r["name"] = MODELS[r["key"]][0]
+    return out

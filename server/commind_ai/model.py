@@ -33,7 +33,7 @@ XGB_PARAMS = dict(n_estimators=200, max_depth=2, learning_rate=0.05, subsample=0
 class _Linear:
     """표준화 + 규제 선형회귀. 기여도 = 가중치 × (값 - 평균)"""
 
-    name = "규제 선형회귀"
+    name = "릿지 (규제 선형회귀)"   # 라쏘·엘라스틱넷도 규제 선형회귀라 이름으로 구분
 
     def fit(self, X, y, w=None):
         self.mu, self.sd = X.mean(0), X.std(0) + 1e-9
