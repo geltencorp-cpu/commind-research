@@ -42,5 +42,11 @@ for sk, s in out["settings"].items():
                   f"  κw {r['kappa']:.2f}  C 민감도 {sens}{'  ← 지금 모델 후보' if r['current'] else ''}")
         if t.get("lasso"):
             L = t["lasso"]
-            print(f"   라쏘가 남긴 지표 {L['n_kept']}/{L['n_all']}: " + ", ".join(c.split('_')[0] for c, _ in L["kept"][:10]))
+            nm = lambda c: c if c.startswith("pf_") else c.split("_")[0]
+            print(f"   라쏘가 남긴 지표 {L['n_kept']}/{L['n_all']}: " + ", ".join(nm(c) for c, _ in L["kept"][:10]))
+            st = L.get("stability")
+            if st:
+                f = sorted(st["freq"].items(), key=lambda x: -x[1])
+                often = [f"{nm(c)} {v:.0%}" for c, v in f if v >= 0.8]
+                print(f"   한 명씩 뺀 {st['n_folds']}회 중 80% 이상 뽑힌 지표 {len(often)}개: " + ", ".join(often[:15]))
 print(f"\n저장: {compare.OUT}  ({out.get('sec')}초)")

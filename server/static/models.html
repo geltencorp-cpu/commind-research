@@ -197,7 +197,8 @@ function panel(tk, t) {
         ${cell(r, 'r', (v) => f(v))}${cell(r, 'mae', (v) => f(v, 1))}${cell(r, 'grade_agree', pct)}${cell(r, 'kappa', (v) => f(v))}${cell(r, 'sens_c', pct)}${cell(r, 'spec_c', pct)}</tr>`).join('')}
     </table></div>
     ${L ? `<div class="lasso"><b>라쏘가 고른 지표</b> <span class="muted">${L.n_all}개 중 ${L.n_kept}개 남김 (0이 된 지표는 뺌)</span>
-      <div class="lb">${L.kept.slice(0, 12).map(([c, v]) => `<div>${lab(c)}</div><div><div class="b" style="width:${Math.abs(v) / lmax * 100}%;background:${v < 0 ? 'var(--bad)' : 'var(--good)'}" title="${f(v)}"></div></div>`).join('')}</div>
+      <div class="lb" style="grid-template-columns:minmax(140px, 220px) 1fr 70px">${L.kept.slice(0, 12).map(([c, v]) => `<div>${lab(c)}</div><div><div class="b" style="width:${Math.abs(v) / lmax * 100}%;background:${v < 0 ? 'var(--bad)' : 'var(--good)'}" title="${f(v)}"></div></div><div class="muted" style="text-align:right" title="한 명씩 뺄 때마다 라쏘가 이 지표를 남긴 비율">${L.stability && L.stability.freq[c] !== undefined ? pct(L.stability.freq[c]) : ''}</div>`).join('')}</div>
+      ${L.stability ? `<div class="muted" style="margin-top:4px">오른쪽 %: 한 명씩 뺀 ${L.stability.n_folds}회 중 이 지표가 뽑힌 비율 (80% 이상이면 안정적) · 80% 이상 ${Object.values(L.stability.freq).filter(v => v >= 0.8).length}개</div>` : ''}
       <div class="muted" style="margin-top:4px"><span style="color:var(--bad)">빨강</span>: 값이 클수록 점수가 낮아짐 · <span style="color:var(--good)">초록</span>: 값이 클수록 점수가 높아짐</div></div>` : ''}
   </div>`;
 }

@@ -23,7 +23,7 @@ import pandas as pd
 from joblib import Parallel, delayed
 from sklearn.dummy import DummyRegressor
 from sklearn.ensemble import ExtraTreesRegressor, GradientBoostingRegressor, RandomForestRegressor
-from sklearn.linear_model import ElasticNetCV, HuberRegressor, LassoCV, LinearRegression, Ridge
+from sklearn.linear_model import ElasticNetCV, HuberRegressor, LassoCV, LinearRegression, Ridge, RidgeCV
 from sklearn.neighbors import KNeighborsRegressor
 from sklearn.svm import SVR
 
@@ -60,6 +60,28 @@ class _Wrap:
         return self.m.predict(self._x(X))
 
 
+RIDGE_ALPHAS = np.logspace(-2, 3, 30)
+
+
+class _LassoRidge:
+    """라쏘로 지표를 고르고, 고른 지표만으로 릿지(강도 자동)를 학습.
+    LOOCV 의 매 회 안쪽(학습에 쓰는 사람들)에서만 고르므로, 빠진 사람은 고를 때 쓰이지 않음"""
+
+    def fit(self, X, y, w=None):
+        self.sel = MODELS["lasso"][1]().fit(X, y, w)
+        self.keep = np.where(np.abs(self.sel.m.coef_) > 1e-8)[0]
+        if len(self.keep) == 0:   # 하나도 안 남으면 평균으로 예측
+            self.mean = float(np.average(y, weights=w))
+            return self
+        self.r = _Wrap(lambda: RidgeCV(alphas=RIDGE_ALPHAS)).fit(X[:, self.keep], y, w)
+        return self
+
+    def predict(self, X):
+        if len(self.keep) == 0:
+            return np.full(len(X), self.mean)
+        return self.r.predict(X[:, self.keep])
+
+
 class _Avg:
     """평균 앙상블: 규제 선형회귀 + XGBoost 예측의 평균"""
 
@@ -87,6 +109,7 @@ MODELS = {
     "baseline": ("평균으로 찍기 (기준선)", lambda: _Wrap(DummyRegressor, scale=False), "기준선"),
     "ols": ("선형회귀 (규제 없음)", lambda: _Wrap(LinearRegression), "선형"),
     "ridge": ("릿지 · 규제 선형회귀 (지금 후보)", lambda: _Wrap(lambda: Ridge(alpha=1.0)), "선형"),
+    "ridgecv": ("릿지 · 강도 자동", lambda: _Wrap(lambda: RidgeCV(alphas=RIDGE_ALPHAS)), "선형"),
     "lasso": ("라쏘", lambda: _Wrap(lambda: LassoCV(cv=5, **_n_alphas(LassoCV, 50), max_iter=20000, random_state=7)), "선형"),
     "enet": ("엘라스틱넷", lambda: _Wrap(lambda: ElasticNetCV(l1_ratio=[.2, .5, .8], cv=5, **_n_alphas(ElasticNetCV, 40),
                                                           max_iter=20000, random_state=7)), "선형"),
@@ -100,20 +123,33 @@ MODELS = {
     "gbr": ("그래디언트 부스팅", lambda: _Wrap(lambda: GradientBoostingRegressor(
         n_estimators=200, max_depth=2, learning_rate=0.05, subsample=0.8, random_state=7), scale=False), "트리"),
     "xgboost": ("XGBoost (지금 후보)", lambda: _Wrap(_xgb, scale=False), "트리"),
+    "lasso_ridge": ("라쏘로 고르고 릿지로 학습", _LassoRidge, "선형"),
     "avg": ("평균 앙상블 (릿지 + XGBoost)", _Avg, "앙상블"),
 }
-CURRENT = ("ridge", "xgboost")
+CURRENT = ("ridge", "xgboost")   # 지금 서버 모델 후보 (v4)
+
+
+def _picked(model):
+    """라쏘 계열이면 이번 회에 남긴 지표 번호 (안정성 확인용), 아니면 None"""
+    if isinstance(model, _LassoRidge):
+        return [int(j) for j in model.keep]
+    m = getattr(model, "m", None)
+    if isinstance(m, LassoCV):
+        return [int(j) for j in np.where(np.abs(m.coef_) > 1e-8)[0]]
+    return None
 
 
 def _one(make, X, y, w, i):
     m = np.ones(len(y), bool)
     m[i] = False
-    return float(make().fit(X[m], y[m], None if w is None else w[m]).predict(X[i:i + 1])[0])
+    model = make().fit(X[m], y[m], None if w is None else w[m])
+    return float(model.predict(X[i:i + 1])[0]), _picked(model)
 
 
 def _loocv_real(make, X, y, w, real_idx):
-    """실제 참여자 한 명씩 빼고 학습해 그 사람을 예측"""
-    return np.array(Parallel(n_jobs=N_JOBS)(delayed(_one)(make, X, y, w, i) for i in real_idx))
+    """실제 참여자 한 명씩 빼고 학습해 그 사람을 예측. (예측, 회마다 라쏘가 남긴 지표) 반환"""
+    out = Parallel(n_jobs=N_JOBS)(delayed(_one)(make, X, y, w, i) for i in real_idx)
+    return np.array([o[0] for o in out]), [o[1] for o in out]
 
 
 def _lasso_pick(X, y, w, cols):
@@ -136,10 +172,16 @@ def _run_setting(df, real, feats_of, weight, log, models):
         w = df["weight"].astype(float).to_numpy() if weight else None
         yr = y[real_idx]
         rows = []
+        stab = None
         for mk in models:
             name, make, kind = MODELS[mk]
             t0 = time.time()
-            p = _loocv_real(make, X, y, w, real_idx)
+            p, picks = _loocv_real(make, X, y, w, real_idx)
+            if mk == "lasso" and picks and picks[0] is not None:
+                cnt = np.zeros(len(cols))
+                for pk in picks:
+                    cnt[pk] += 1
+                stab = {"n_folds": len(picks), "freq": {c: float(cnt[j] / len(picks)) for j, c in enumerate(cols) if cnt[j] > 0}}
             with np.errstate(all="ignore"):
                 m = _metrics(yr, p)
             m.pop("loa", None)
@@ -150,7 +192,7 @@ def _run_setting(df, real, feats_of, weight, log, models):
             log.append(f"  {t['name']} · {name}: r {m['r'] if m['r'] is None else round(m['r'], 2)}  "
                        f"평균 오차 {m['mae']:.1f}  ({rows[-1]['sec']}초)")
         res[key] = {"name": t["name"], "n_features": len(cols), "rows": rows,
-                    "lasso": _lasso_pick(X, y, w, cols) if "lasso" in models else None}
+                    "lasso": ({**_lasso_pick(X, y, w, cols), "stability": stab} if "lasso" in models else None)}
     return res
 
 
