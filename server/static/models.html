@@ -18,7 +18,7 @@
   header a:hover { text-decoration:underline; }
   .chip { display:inline-flex; gap:6px; align-items:center; padding:5px 12px; border-radius:20px; font-size:13px; background:#eef2f6; color:var(--sub); }
   .chip b { color:var(--ink); }
-  .wrap { padding:16px max(16px, 2vw) 48px; display:grid; gap:16px; max-width:1400px; margin:0 auto; }
+  .wrap { padding:16px max(16px, 2vw) 48px; display:grid; gap:16px; max-width:1920px; margin:0 auto; }
   .banner { padding:12px 16px; border-radius:12px; font-size:15px; line-height:1.6; background:#eef6f3; border:1px solid #cfe6dd; }
   .banner.wait { background:#eef2f6; border-color:var(--line); color:var(--sub); }
   .banner.err { background:#fdecea; border-color:#f5c2bd; color:var(--bad); }
@@ -50,10 +50,10 @@
   .legend { display:flex; gap:12px; flex-wrap:wrap; font-size:12px; color:var(--sub); margin:8px 0 4px; }
   .legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:4px; vertical-align:-1px; }
   .tw { overflow-x:auto; margin-top:12px; border:1px solid var(--line); border-radius:10px; }
-  table { border-collapse:collapse; width:100%; font-size:13px; font-variant-numeric:tabular-nums; min-width:640px; }
-  th, td { padding:7px 9px; border-bottom:1px solid #f1f3f5; text-align:right; white-space:nowrap; }
+  table { border-collapse:collapse; width:100%; font-size:13px; font-variant-numeric:tabular-nums; min-width:480px; }
+  th, td { padding:7px 7px; border-bottom:1px solid #f1f3f5; text-align:right; white-space:nowrap; }
   th { background:#fafbfc; color:var(--sub); font-weight:500; cursor:pointer; user-select:none; }
-  th:first-child, td:first-child { text-align:left; }
+  th:first-child, td:first-child { text-align:left; white-space:normal; min-width:120px; }
   tr.cur td { background:#fff9e8; }
   tr.base td { color:var(--sub); }
   td.top { color:var(--good); font-weight:800; }
