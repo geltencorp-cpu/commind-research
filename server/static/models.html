@@ -63,6 +63,13 @@
   details summary { cursor:pointer; font-weight:600; }
   details p { margin:8px 0; font-size:14px; line-height:1.6; }
   [hidden] { display:none !important; }
+  .steps { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap:10px; margin:10px 0 4px; }
+  .steps > div { border:1px solid var(--line); border-radius:10px; padding:10px 12px; font-size:13px; line-height:1.55; background:#fafbfc; }
+  .steps b.n { display:inline-block; width:20px; height:20px; border-radius:50%; background:var(--ink); color:#fff; text-align:center; font-size:12px; line-height:20px; margin-right:6px; }
+  table.rl td.grp, table.rl tr.cur td.grp { font-weight:700; text-align:left; color:var(--c); white-space:nowrap; background:var(--card); vertical-align:top; }
+  table.rl th:nth-child(2) { text-align:left; }
+  table.rl tr.sep td { border-top:2px solid var(--line); }
+  .rlsum { font-size:13px; line-height:1.6; margin-top:10px; }
 </style>
 </head>
 <body>
@@ -87,6 +94,17 @@
     <button class="run" id="run">지금 다시 비교</button>
   </div>
   <div class="desc" id="sdesc"></div>
+  <div class="panel" id="rlpanel" hidden>
+    <h2>릿지 · 라쏘 · ‘라쏘로 고르고 릿지로 학습’ 함께 보기</h2>
+    <div class="muted">‘라쏘로 고르고 릿지로 학습’이 릿지와 라쏘를 같이 쓴 방식입니다. 섞어서 평균 낸 것이 아니라 <b>차례로</b> 씁니다.</div>
+    <div class="steps">
+      <div><b class="n">1</b><b>라쏘로 지표 고르기</b><br>도움이 안 되는 지표의 가중치를 0으로 만들고, 0이 아닌 지표만 남깁니다.</div>
+      <div><b class="n">2</b><b>남은 지표로 릿지 학습</b><br>라쏘는 남긴 지표의 가중치도 작게 줄여서, 점수 계산은 릿지(강도 자동)가 다시 합니다.</div>
+      <div><b class="n">3</b><b>한 명 뺄 때마다 새로 고르기</b><br>빠진 사람 없이 1·2를 다시 해서, 맞힐 사람이 지표 고르기에 끼어들지 않게 합니다.</div>
+    </div>
+    <div class="tw"><table class="rl" id="rltable"></table></div>
+    <div class="rlsum" id="rlsum"></div>
+  </div>
   <div class="grid2" id="targets"></div>
   <div class="panel">
     <details>
@@ -146,6 +164,7 @@ function render() {
   const s = D.result.settings[SET];
   $('sdesc').textContent = s.desc;
   $('targets').innerHTML = Object.entries(s.targets).map(([tk, t]) => panel(tk, t)).join('');
+  rlPanel(s);
   document.querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
     const tk = th.dataset.t, k = th.dataset.k;
     SORT[tk] = { k, dir: SORT[tk] && SORT[tk].k === k ? -SORT[tk].dir : 1 }; render();
@@ -201,6 +220,42 @@ function panel(tk, t) {
       ${L.stability ? `<div class="muted" style="margin-top:4px">오른쪽 %: 한 명씩 뺀 ${L.stability.n_folds}회 중 이 지표가 뽑힌 비율 (80% 이상이면 안정적) · 80% 이상 ${Object.values(L.stability.freq).filter(v => v >= 0.8).length}개</div>` : ''}
       <div class="muted" style="margin-top:4px"><span style="color:var(--bad)">빨강</span>: 값이 클수록 점수가 낮아짐 · <span style="color:var(--good)">초록</span>: 값이 클수록 점수가 높아짐</div></div>` : ''}
   </div>`;
+}
+
+// 릿지 · 라쏘 · 라쏘로 고르고 릿지로: 같은 조건에서 나란히 (조건 탭을 따라 바뀜)
+const RL = [['ridge', '릿지 · 강도 고정 (지금 후보)'], ['ridgecv', '릿지 · 강도 자동'], ['lasso', '라쏘'], ['lasso_ridge', '라쏘로 고르고 릿지로 학습']];
+function rlPanel(s) {
+  const ok = Object.values(s.targets).some(t => t.rows.some(r => r.key === 'lasso_ridge'));
+  $('rlpanel').hidden = !ok;
+  if (!ok) return;
+  const cnt = (r) => r.c_counts ? `${r.c_counts.tp}/${r.c_counts.tp + r.c_counts.fn}` : '–';
+  let html = `<tr><th>능력</th><th>방식</th><th>쓴 지표</th><th>r</th><th>평균 오차</th><th>κw</th><th>C 민감도 (찾은 수)</th><th>C 특이도</th></tr>`;
+  const sums = [];
+  Object.entries(s.targets).forEach(([tk, t], gi) => {
+    const rows = RL.map(([k]) => t.rows.find(r => r.key === k)).filter(Boolean);
+    if (!rows.length) return;
+    const best = (k, hi) => { const v = rows.map(r => r[k]).filter(x => x !== null && x !== undefined); return v.length ? (hi ? Math.max(...v) : Math.min(...v)) : null; };
+    const B = { r: best('r', true), mae: best('mae', false), kappa: best('kappa', true), sens_c: best('sens_c', true), spec_c: best('spec_c', true) };
+    const td = (r, k, fm) => `<td class="${r[k] !== null && r[k] === B[k] ? 'top' : ''}">${fm(r[k])}</td>`;
+    const L = t.lasso;
+    const used = (k) => k.startsWith('ridge') ? `${t.n_features}개 전부` : (L ? `약 ${L.n_kept}개 (라쏘가 고름)` : '–');
+    rows.forEach((r, i) => {
+      html += `<tr class="${i === 0 && gi > 0 ? 'sep' : ''} ${r.current ? 'cur' : ''}" style="--c:${TCOL[tk] || 'var(--ink)'}">
+        ${i === 0 ? `<td class="grp" rowspan="${rows.length}">${esc(t.name)}</td>` : ''}
+        <td style="text-align:left">${r.current ? '★ ' : ''}${esc(RL.find(x => x[0] === r.key)[1])}</td>
+        <td>${used(r.key)}</td>${td(r, 'r', (v) => f(v))}${td(r, 'mae', (v) => f(v, 1))}${td(r, 'kappa', (v) => f(v))}
+        <td class="${r.sens_c !== null && r.sens_c === B.sens_c ? 'top' : ''}">${pct(r.sens_c)} (${cnt(r)})</td>${td(r, 'spec_c', pct)}</tr>`;
+    });
+    const nm = (k) => RL.find(x => x[0] === k)[1];
+    const byMae = [...rows].sort((a, b) => a.mae - b.mae)[0];
+    const bySens = [...rows].filter(r => r.sens_c !== null).sort((a, b) => b.sens_c - a.sens_c || a.mae - b.mae)[0];
+    const lr = rows.find(r => r.key === 'lasso_ridge'), rg = rows.find(r => r.key === 'ridge');
+    const diff = lr && rg ? lr.mae - rg.mae : null;
+    sums.push(`<b style="color:${TCOL[tk]}">${esc(t.name)}</b>: 평균 오차는 <b>${esc(nm(byMae.key))}</b>가 가장 작고(${f(byMae.mae, 1)}점), 등급 C는 <b>${esc(nm(bySens.key))}</b>가 가장 많이 찾음(${cnt(bySens)}).`
+      + (diff !== null ? ` ‘라쏘로 고르고 릿지로’는 지금 릿지보다 오차 ${Math.abs(diff) < 0.05 ? '같음' : (diff < 0 ? f(-diff, 1) + '점 작음' : f(diff, 1) + '점 큼') + (Math.abs(diff) < 0.3 ? ' (거의 차이 없음)' : '')}.` : ''));
+  });
+  $('rltable').innerHTML = html;
+  $('rlsum').innerHTML = sums.join('<br>') + '<br><span class="muted">초록 굵은 숫자: 네 방식 중 가장 좋은 값 · 쓴 지표가 적을 때(지금 모델과 같은 조건)는 라쏘가 뺄 지표가 적어 차이가 작고, 지표가 많을 때(실제만 · 지표 전체) 차이가 납니다.</span>';
 }
 
 $('run').onclick = async () => {
